@@ -4,6 +4,16 @@ import UIKit
 
 /// Called from the dylib constructor (see DylibBootstrap.m) in every
 /// process LiveContainer injects global tweaks into.
+/// Called from the constructor when placed in Tweaks/UIAddOns:
+/// builds the dedicated 源+ tab. The host caches the controller,
+/// so this runs once per window.
+@_cdecl("LCSourcesPluginAddOnTabViewController")
+public func lcsourcesPluginAddOnTabViewController() -> UIViewController {
+    MainActor.assumeIsolated {
+        DylibCoordinator.shared.makeAddOnTabViewController()
+    }
+}
+
 @_cdecl("LCSourcesPluginDylibStart")
 public func lcsourcesPluginDylibStart() {
     // Host check first: in a guest app this returns immediately and
@@ -53,6 +63,10 @@ final class DylibCoordinator {
     }
 
     private var started = false
+    /// True when running as an official Add-on tab instead of the
+    /// overlay on the native Sources tab.
+    private var isAddOnMode = false
+    private weak var addOnHostingController: AddOnHostingController?
     private weak var tabBarController: UITabBarController?
     private var selectedIndexObservation: NSKeyValueObservation?
     private var selectedControllerObservation: NSKeyValueObservation?
@@ -77,6 +91,47 @@ final class DylibCoordinator {
     func start() {
         guard !started else { return }
         started = true
+        commonSetup()
+        // The window may already exist (tweak loaded into a running
+        // host, or scene activated before we registered).
+        attachIfPossible()
+        // Migrate pre-1.16.1 manually added sources into
+        // LiveContainer's own list (confirmed one by one).
+        Task { @MainActor in
+            await AppState.shared.migrateManualSourcesToLiveContainer()
+        }
+    }
+
+    /// Add-on placement: same data layer and badge, but the UI is
+    /// a real tab the host owns — no KVO, no overlay mounting, no
+    /// floating native-page button (the native page is its own tab;
+    /// the menu entry jumps via selectTab).
+    func makeAddOnTabViewController() -> UIViewController {
+        isAddOnMode = true
+        if !started {
+            started = true
+            commonSetup()
+            Task { @MainActor in
+                await AppState.shared.migrateManualSourcesToLiveContainer()
+            }
+        }
+        let rootView = DylibRootView(state: AppState.shared, metrics: metrics,
+                                     showNativeButton: false) {}
+        let hosting = AddOnHostingController(rootView: rootView)
+        hosting.view.backgroundColor = .systemGroupedBackground
+        hosting.onWillAppear = { [weak self] in
+            self?.refreshOnEnter()
+            self?.applyBadge(count: AppState.shared.updateCount)
+        }
+        hosting.onWillDisappear = {
+            NotificationCenter.default.post(
+                name: Notification.Name("LCSOverlayWillHide"), object: nil)
+        }
+        addOnHostingController = hosting
+        return hosting
+    }
+
+    private func commonSetup() {
         SourceService.configureSharedURLCache()
         let center = NotificationCenter.default
         center.addObserver(
@@ -101,17 +156,23 @@ final class DylibCoordinator {
             .sink { [weak self] count in
                 self?.applyBadge(count: count)
             }
-        // The window may already exist (tweak loaded into a running
-        // host, or scene activated before we registered).
-        attachIfPossible()
-        // Migrate pre-1.16.1 manually added sources into
-        // LiveContainer's own list (confirmed one by one).
-        Task { @MainActor in
-            await AppState.shared.migrateManualSourcesToLiveContainer()
-        }
+        center.addObserver(
+            self, selector: #selector(openNativeSources),
+            name: Notification.Name("LCSOpenNativeSources"), object: nil)
     }
 
     @objc private func sceneBecameAvailable() {
+        if isAddOnMode {
+            // Foregrounding while the 源+ tab is showing counts as
+            // entering it; otherwise just keep the badge honest.
+            if let hosting = addOnHostingController,
+               hosting.tabBarController?.selectedViewController === hosting {
+                refreshOnEnter()
+            } else {
+                refreshBadgeIfStale()
+            }
+            return
+        }
         attachIfPossible()
         // Re-entering the foreground on the Sources tab: refresh the
         // installed scan (e.g. returning after an install).
@@ -228,6 +289,16 @@ final class DylibCoordinator {
     // MARK: Sources-tab update badge
 
     private func applyBadge(count: Int) {
+        if isAddOnMode {
+            // No badge API in the add-on interface, but setting it
+            // directly on our tab item by title works (verified on
+            // device 2026-12-27).
+            let items = addOnHostingController?.tabBarController?.tabBar.items ?? []
+            for item in items where item.title == "源+" || item.title == "Sources+" {
+                item.badgeValue = count > 0 ? "\(count)" : nil
+            }
+            return
+        }
         guard let tabBarController,
               let items = tabBarController.tabBar.items,
               items.indices.contains(sourcesTabIndex) else { return }
@@ -244,6 +315,36 @@ final class DylibCoordinator {
             didInitialLoad = true
             Task { await state.load() }
         }
+    }
+
+    /// Menu entry "打开 LC 原生源页". Overlay mode: reveal the page
+    /// under the overlay. Add-on mode: jump to the native tab via
+    /// the host helper; if that tab is hidden or the built-in
+    /// source add-on is disabled, say so instead of failing silently.
+    @objc private func openNativeSources() {
+        if !isAddOnMode {
+            hiddenForThisVisit = true
+            setOverlayHidden(true)
+            return
+        }
+        if let helper = NSClassFromString("LCUITweakHelper") {
+            let selector = NSSelectorFromString("selectTab:")
+            if helper.responds(to: selector) {
+                typealias SelectTabIMP = @convention(c) (AnyClass, Selector, NSString) -> Bool
+                let imp = unsafeBitCast(helper.method(for: selector), to: SelectTabIMP.self)
+                if imp(helper, selector, "sources") {
+                    return
+                }
+            }
+        }
+        guard let hosting = addOnHostingController else { return }
+        let alert = UIAlertController(
+            title: L10n.t("打不开原生源页", "Couldn't Open Native Sources"),
+            message: L10n.t("原生「源」标签可能被隐藏，或内置源 Add-on 已停用。请在设置里取消隐藏标签 / 启用内置源 Add-on 后重试。",
+                            "The native Sources tab may be hidden, or the built-in source add-on is disabled. Unhide the tab / enable the add-on in Settings, then retry."),
+            preferredStyle: .alert)
+        alert.addAction(UIAlertAction(title: L10n.t("好", "OK"), style: .cancel))
+        hosting.present(alert, animated: true)
     }
 
     // MARK: Overlay mount / visibility
@@ -382,8 +483,27 @@ final class OverlayHostingController: UIHostingController<DylibRootView> {
     }
 }
 
+/// Add-on tab hosting: reports appearance so entering the tab
+/// refreshes like entering the overlay did.
+final class AddOnHostingController: UIHostingController<DylibRootView> {
+    var onWillAppear: (() -> Void)?
+    var onWillDisappear: (() -> Void)?
+
+    override func viewWillAppear(_ animated: Bool) {
+        super.viewWillAppear(animated)
+        onWillAppear?()
+    }
+
+    override func viewWillDisappear(_ animated: Bool) {
+        super.viewWillDisappear(animated)
+        onWillDisappear?()
+    }
+}
+
 /// Overlay root: the same ContentView as the IPA edition, plus a
 /// draggable button back to LiveContainer's native source page.
+/// Add-on mode passes showNativeButton: false — the native page
+/// is a separate tab there.
 @MainActor
 final class OverlayMetrics: ObservableObject {
     /// Top edge of the tab bar in window coordinates.
@@ -393,12 +513,14 @@ final class OverlayMetrics: ObservableObject {
 struct DylibRootView: View {
     @ObservedObject var state: AppState
     @ObservedObject var metrics: OverlayMetrics
+    var showNativeButton = true
     let onShowNativeSources: () -> Void
 
     var body: some View {
         ContentView()
             .environmentObject(state)
             .overlay {
+                if showNativeButton {
                 GeometryReader { geo in
                     // The overlay may extend behind the tab bar, so cut
                     // the movable area off above the bar. min() avoids
@@ -409,6 +531,7 @@ struct DylibRootView: View {
                     NativeSourcesButton(
                         area: CGSize(width: geo.size.width, height: visible),
                         action: onShowNativeSources)
+                }
                 }
             }
     }

@@ -30,7 +30,7 @@ struct ContentView: View {
     private static let navTitle = ""
     private static let titleDisplayMode: NavigationBarItem.TitleDisplayMode = .inline
     #else
-    private static let navTitle = L10n.t("源浏览器", "Source Browser")
+    private static let navTitle = L10n.t("源+", "Sources+")
     private static let titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
     #endif
 
@@ -103,7 +103,7 @@ struct ContentView: View {
                     .toolbar(.hidden, for: .navigationBar)
                 #else
                 mainStack(derived)
-                    .navigationTitle(L10n.t("源浏览器", "Source Browser"))
+                    .navigationTitle(L10n.t("源+", "Sources+"))
                     .searchable(text: $searchText, prompt: Text(L10n.t("搜索 App、开发者或 Bundle ID", "Search apps, developers, or Bundle ID")))
                     .toolbar {
                         ToolbarItemGroup(placement: .topBarTrailing) {
@@ -126,8 +126,8 @@ struct ContentView: View {
                    isPresented: $showingDeleteSourceHint) {
                 Button(L10n.t("好", "OK"), role: .cancel) {}
             } message: {
-                Text(L10n.t("源与 LiveContainer 原生源页共用同一份列表，删除源请点「LC 原生源页」在原生页面操作。",
-                            "Sources are shared with LiveContainer's native Sources page. To remove one, tap \"LC Sources\" and delete it there."))
+                Text(L10n.t("源与 LiveContainer 原生源页共用同一份列表，删除源请从菜单打开 LC 原生源页操作。",
+                            "Sources are shared with LiveContainer's native Sources page. To remove one, open the native page from the menu and delete it there."))
             }
             .alert(L10n.t("忽略所有更新", "Ignore All Updates"), isPresented: Binding(
                 get: { ignoreAllCount != nil },
@@ -355,6 +355,13 @@ struct ContentView: View {
             }
             #if LCS_DYLIB
             Button {
+                NotificationCenter.default.post(
+                    name: Notification.Name("LCSOpenNativeSources"), object: nil)
+            } label: {
+                Label(L10n.t("打开 LC 原生源页", "Open LC Native Sources"),
+                      systemImage: "eye")
+            }
+            Button {
                 showingDeleteSourceHint = true
             } label: {
                 Label(L10n.t("删除源（在原生源页）", "Remove Source (Native Page)"),
@@ -402,7 +409,7 @@ struct ContentView: View {
     #if LCS_DYLIB
     private var dylibHeader: some View {
         HStack(alignment: .center) {
-            Text(L10n.t("源浏览器", "Source Browser"))
+            Text(L10n.t("源+", "Sources+"))
                 .font(.largeTitle.weight(.bold))
             Spacer()
             HStack(spacing: 20) {

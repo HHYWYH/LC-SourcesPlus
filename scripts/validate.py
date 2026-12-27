@@ -49,14 +49,14 @@ try:
     props = target["info"]["properties"]
     check(target["settings"]["base"]["PRODUCT_BUNDLE_IDENTIFIER"]
           == "com.jhon.lcsourcesplugin", "bundle id is com.jhon.lcsourcesplugin")
-    check(props["CFBundleDisplayName"] == "源浏览器", "display name is 源浏览器")
+    check(props["CFBundleDisplayName"] == "源+", "display name is 源+")
     check(props["BGTaskSchedulerPermittedIdentifiers"]
           == ["com.jhon.lcsourcesplugin.refresh"], "BGTask identifier present")
     check(set(props["UIBackgroundModes"]) == {"fetch", "processing"},
           "UIBackgroundModes fetch+processing")
 except ImportError:
     print("INFO PyYAML not available, falling back to text checks")
-    for needle in ["com.jhon.lcsourcesplugin", "源浏览器",
+    for needle in ["com.jhon.lcsourcesplugin", "源+",
                    "com.jhon.lcsourcesplugin.refresh", "fetch", "processing",
                    "LCSourcesPluginTests"]:
         check(needle in text, f"project.yml contains {needle!r}")
@@ -124,7 +124,7 @@ check(latest == "1.1.0", f"sample latest version is 1.1.0 (got {latest})")
 
 # --- dylib edition -------------------------------------------------------
 check('MARKETING_VERSION: "1.17.0"' in text, "version is 1.17.0")
-check('CURRENT_PROJECT_VERSION: "34"' in text, "build number is 34")
+check('CURRENT_PROJECT_VERSION: "35"' in text, "build number is 35")
 check("LCSourcesPluginDylib" in text and "library.dynamic" in text,
       "project.yml has dynamic library target")
 check("LCS_DYLIB" in text, "dylib target defines LCS_DYLIB")

@@ -5,8 +5,6 @@
 // - Tweaks/UIAddOns (LiveContainer nightly Add-on): register a
 //   dedicated "源+ / Sources+" tab through the host's runtime
 //   LCUITweakHelper class. No developer-mode toggle needed.
-//   [test] build: the tab is a probe page only (registration +
-//   badge check); the full UI is wired up in the next step.
 //
 // - Anywhere else (global tweak, stable LiveContainer): the
 //   existing overlay on the native Sources tab, via the Swift
@@ -23,6 +21,7 @@
 #include <dlfcn.h>
 
 extern void LCSourcesPluginDylibStart(void);
+extern UIViewController *LCSourcesPluginAddOnTabViewController(void);
 
 // Declared locally; resolved at runtime so stable LiveContainer
 // (which has no such class) simply takes the overlay path.
@@ -31,56 +30,6 @@ extern void LCSourcesPluginDylibStart(void);
                        tag:(NSString *)tag
                 tabBarText:(NSString *)tabBarText
          tabBarSystemImage:(NSString *)tabBarSystemImage;
-@end
-
-// [test] probe page: proves tab registration works and checks
-// whether a badge set directly on the tab bar item survives.
-@interface LCSourcesPlusProbeViewController : UIViewController
-@property (nonatomic, strong) UILabel *statusLabel;
-@end
-
-@implementation LCSourcesPlusProbeViewController
-
-- (void)viewDidLoad {
-    [super viewDidLoad];
-    self.view.backgroundColor = [UIColor systemBackgroundColor];
-    UILabel *label = [[UILabel alloc] init];
-    label.numberOfLines = 0;
-    label.textAlignment = NSTextAlignmentCenter;
-    label.text = @"源+ Add-on 测试页\n\n标签注册成功。\n正在测试角标…";
-    label.translatesAutoresizingMaskIntoConstraints = NO;
-    [self.view addSubview:label];
-    [NSLayoutConstraint activateConstraints:@[
-        [label.centerXAnchor constraintEqualToAnchor:self.view.centerXAnchor],
-        [label.centerYAnchor constraintEqualToAnchor:self.view.centerYAnchor],
-        [label.leadingAnchor constraintGreaterThanOrEqualToAnchor:self.view.leadingAnchor constant:24],
-        [label.trailingAnchor constraintLessThanOrEqualToAnchor:self.view.trailingAnchor constant:-24],
-    ]];
-    self.statusLabel = label;
-}
-
-- (void)viewDidAppear:(BOOL)animated {
-    [super viewDidAppear:animated];
-    // Give SwiftUI a beat to finish building the tab bar, then try
-    // the same badge route the overlay uses: find our item by
-    // title and set badgeValue on it directly.
-    dispatch_after(dispatch_time(DISPATCH_TIME_NOW, (int64_t)(1.0 * NSEC_PER_SEC)),
-                   dispatch_get_main_queue(), ^{
-        UITabBar *tabBar = self.tabBarController.tabBar;
-        for (UITabBarItem *item in tabBar.items) {
-            if ([item.title isEqualToString:@"源+"] ||
-                [item.title isEqualToString:@"Sources+"]) {
-                item.badgeValue = @"1";
-                self.statusLabel.text =
-                    @"源+ Add-on 测试页\n\n标签注册成功，角标已设置。\n切到其他标签再切回来，看角标还在不在。";
-                return;
-            }
-        }
-        self.statusLabel.text =
-            @"源+ Add-on 测试页\n\n标签注册成功，但没找到自己的 tabBarItem，角标设置失败。";
-    });
-}
-
 @end
 
 static BOOL LCSourcesPlusIsPrimaryLiveContainer(void) {
@@ -115,7 +64,7 @@ static void LCSourcesPluginDylibConstructor(void) {
             NSString *language = NSLocale.preferredLanguages.firstObject ?: @"";
             BOOL chinese = [language hasPrefix:@"zh"];
             [helper registerTabBarItem:^UIViewController *{
-                return [LCSourcesPlusProbeViewController new];
+                return LCSourcesPluginAddOnTabViewController();
             } tag:@"sourcesplus"
              tabBarText:chinese ? @"源+" : @"Sources+"
       tabBarSystemImage:@"square.grid.2x2"];
