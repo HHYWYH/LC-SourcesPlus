@@ -309,7 +309,7 @@ struct ContentView: View {
             Button {
                 showingHistory = true
             } label: {
-                Label(L10n.t("历史记录（备份/恢复）", "History (Backup / Restore)"),
+                Label(L10n.t("历史记录", "History"),
                       systemImage: "clock.arrow.circlepath")
             }
             if state.updateCount > 0 {
