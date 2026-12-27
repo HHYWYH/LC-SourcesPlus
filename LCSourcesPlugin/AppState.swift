@@ -25,6 +25,7 @@ final class AppState: ObservableObject {
     /// cache (running in LC2/LC3, which cannot see primary private apps).
     @Published private(set) var installedAppsFromCache = false
     @Published private(set) var scannedInstalledCount = 0
+    @Published private(set) var installedFromOfficialAPI = false
     @Published private(set) var cachedInstalledCount = 0
     @Published private(set) var appGroupPath: String?
     @Published private(set) var scanLocations: [LiveContainerDiscovery.ScanLocation] = []
@@ -326,6 +327,7 @@ final class AppState: ObservableObject {
             discovery.installedApps = official
             discovery.installedAppsFromCache = false
             discovery.scannedInstalledCount = official.count
+            discovery.installedFromOfficialAPI = true
         }
         applyDiscovery(discovery, includeSourceCacheFlag: true)
 
@@ -465,6 +467,7 @@ final class AppState: ObservableObject {
         }
         installedAppsFromCache = discovery.installedAppsFromCache
         scannedInstalledCount = discovery.scannedInstalledCount
+        installedFromOfficialAPI = discovery.installedFromOfficialAPI
         cachedInstalledCount = discovery.cachedInstalledCount
         appGroupPath = discovery.appGroupPath
         scanLocations = discovery.scanLocations

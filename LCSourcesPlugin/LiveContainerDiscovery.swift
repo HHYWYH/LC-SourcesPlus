@@ -34,6 +34,7 @@ enum LiveContainerDiscovery {
         /// True when part of `installedApps` came from the cross-instance
         /// cache (e.g. LC2 cannot see the primary's private apps).
         var installedAppsFromCache = false
+        var installedFromOfficialAPI = false
         /// How many installed apps were found by live scanning this run.
         var scannedInstalledCount = 0
         /// How many extra installed apps the cache contributed.

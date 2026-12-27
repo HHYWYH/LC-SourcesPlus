@@ -994,6 +994,11 @@ struct InstalledDiagnosticsView: View {
         NavigationStack {
             List {
                 Section(header: Text(L10n.t("识别概况", "Detection Summary"))) {
+                    LabeledContent {
+                        Text(state.installedFromOfficialAPI
+                             ? L10n.t("官方 API", "Official API")
+                             : L10n.t("文件扫描", "File Scan"))
+                    } label: { Text(L10n.t("已安装数据来源", "Installed Data Source")) }
                     LabeledContent { Text(L10n.t("\(state.scannedInstalledCount) 个", "\(state.scannedInstalledCount)")) } label: { Text(L10n.t("本次扫描识别", "Found in This Scan")) }
                     LabeledContent { Text(L10n.t("\(state.cachedInstalledCount) 个", "\(state.cachedInstalledCount)")) } label: { Text(L10n.t("缓存补充", "From Cache")) }
                     LabeledContent { Text(L10n.t("\(state.installedApps.count) 个", "\(state.installedApps.count)")) } label: { Text(L10n.t("已安装合计", "Total Installed")) }
