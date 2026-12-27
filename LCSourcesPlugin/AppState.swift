@@ -165,7 +165,10 @@ final class AppState: ObservableObject {
     private func assignEntries(_ newEntries: [AppEntry]) {
         guard newEntries != entries else { return }
         entries = newEntries
-        updateCount = newEntries.reduce(0) { $0 + ($1.updateInfo != nil ? 1 : 0) }
+        // Same app in multiple sources counts once.
+        updateCount = Set(newEntries.compactMap {
+            $0.updateInfo != nil ? $0.app.bundleIdentifier.lowercased() : nil
+        }).count
     }
 
     struct BuiltList: Sendable {

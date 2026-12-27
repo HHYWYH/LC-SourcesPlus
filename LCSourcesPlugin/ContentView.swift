@@ -57,12 +57,17 @@ struct ContentView: View {
         var base: [AppEntry] = []
         base.reserveCapacity(state.entries.count)
         let query = searchText.lowercased()
+        var installedIDs: Set<String> = []
         for entry in state.entries {
             if onlyUpdates && entry.updateInfo == nil { continue }
             if let selectedSource, entry.sourceName != selectedSource { continue }
             if !query.isEmpty && !entry.searchHaystack.contains(query) { continue }
             base.append(entry)
-            if entry.isInstalled { derived.installedCount += 1 }
+            // Same app in multiple sources counts once.
+            if entry.isInstalled,
+               installedIDs.insert(entry.app.bundleIdentifier.lowercased()).inserted {
+                derived.installedCount += 1
+            }
             if entry.isFavorite { derived.favoritesCount += 1 }
             if let category = entry.categoryName {
                 counts[category, default: 0] += 1
@@ -80,7 +85,21 @@ struct ContentView: View {
         case nil:
             filtered = base
         case Self.installedCategory:
-            filtered = base.filter(\.isInstalled)
+            // One card per installed app; duplicates from other
+            // sources keep the entry with the highest version.
+            var bestByID: [String: AppEntry] = [:]
+            for entry in base where entry.isInstalled {
+                let id = entry.app.bundleIdentifier.lowercased()
+                if let existing = bestByID[id] {
+                    let newVersion = entry.latestVersion?.version ?? ""
+                    let oldVersion = existing.latestVersion?.version ?? ""
+                    if VersionComparator.compare(newVersion, oldVersion) != .orderedDescending {
+                        continue
+                    }
+                }
+                bestByID[id] = entry
+            }
+            filtered = Array(bestByID.values)
         case Self.favoritesCategory:
             filtered = base.filter(\.isFavorite)
         default:
