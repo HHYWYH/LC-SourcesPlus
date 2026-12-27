@@ -150,10 +150,9 @@ enum SourceService {
         }
     }
 
-    /// Shared, generously sized URL cache. Installing it as
-    /// `URLCache.shared` also lets AsyncImage (icons/screenshots, which
-    /// load through URLSession.shared) reuse downloaded images across
-    /// launches instead of refetching every time.
+    /// Plugin-private URL cache. Never installed as
+    /// `URLCache.shared`: that would change caching for the whole
+    /// LiveContainer process. Images load through `imageSession`.
     static let urlCache = URLCache(
         memoryCapacity: 20 * 1024 * 1024,
         diskCapacity: 100 * 1024 * 1024,
@@ -161,9 +160,14 @@ enum SourceService {
             .urls(for: .cachesDirectory, in: .userDomainMask).first?
             .appendingPathComponent("SourceBrowser/urlcache", isDirectory: true))
 
-    static func configureSharedURLCache() {
-        URLCache.shared = urlCache
-    }
+
+    /// Session for icons/screenshots, backed by the private cache.
+    static let imageSession: URLSession = {
+        let configuration = URLSessionConfiguration.default
+        configuration.urlCache = urlCache
+        configuration.requestCachePolicy = .returnCacheDataElseLoad
+        return URLSession(configuration: configuration)
+    }()
 
     private static let session: URLSession = {
         let configuration = URLSessionConfiguration.default

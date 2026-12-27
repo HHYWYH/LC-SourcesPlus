@@ -20,8 +20,6 @@ struct ContentView: View {
     @State private var showingDeleteSourceHint = false
     @State private var ignoreAllCount: Int?
     @State private var clearIgnoresCount: Int?
-    @State private var showingFolderImporter = false
-    @State private var folderError: String?
 
     #if LCS_DYLIB
     /// dylib edition: no large title (it pushed the toolbar buttons
@@ -181,26 +179,6 @@ struct ContentView: View {
             .sheet(isPresented: $showingAddSource) {
                 ManageSourcesView()
                     .environmentObject(state)
-            }
-            .fileImporter(isPresented: $showingFolderImporter,
-                          allowedContentTypes: [.folder]) { result in
-                switch result {
-                case .success(let url):
-                    Task {
-                        do { try await state.setManualFolder(url) }
-                        catch { folderError = error.localizedDescription }
-                    }
-                case .failure(let error):
-                    folderError = error.localizedDescription
-                }
-            }
-            .alert(L10n.t("选择文件夹失败", "Couldn't Select Folder"), isPresented: Binding(
-                get: { folderError != nil },
-                set: { if !$0 { folderError = nil } }
-            )) {
-                Button(L10n.t("好", "OK"), role: .cancel) { folderError = nil }
-            } message: {
-                Text(folderError ?? "")
             }
             .alert(L10n.t("安装使用说明", "How to Install"), isPresented: $showingInstallGuide) {
                 Button(L10n.t("好", "OK"), role: .cancel) {}
@@ -684,7 +662,6 @@ struct ContentView: View {
                 .multilineTextAlignment(.center)
             HStack {
                 Button(L10n.t("管理源", "Manage Sources")) { showingAddSource = true }
-                Button(L10n.t("添加源 URL", "Add Source URL")) { showingAddSource = true }
                 Button(L10n.t("重试", "Retry")) { Task { await state.load(forceNetwork: true) } }
             }
             .buttonStyle(.bordered)
@@ -933,7 +910,7 @@ struct AppIcon: View {
     var size: CGFloat = 48
 
     var body: some View {
-        AsyncImage(url: url) { phase in
+        CachedAsyncImage(url: url) { phase in
             switch phase {
             case .success(let image):
                 image.resizable().scaledToFill()
@@ -952,56 +929,6 @@ struct AppIcon: View {
             RoundedRectangle(cornerRadius: size * 0.22)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         )
-    }
-}
-
-struct AddSourceView: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var text = ""
-    var onAdd: (URL) -> Void
-
-    private var parsedURL: URL? {
-        let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let url = URL(string: trimmed),
-              url.scheme == "http" || url.scheme == "https" else { return nil }
-        return url
-    }
-
-    var body: some View {
-        NavigationStack {
-            Form {
-                Section(header: Text(L10n.t("源 URL", "Source URL"))) {
-                    TextField("https://example.com/source.json", text: $text)
-                        .keyboardType(.URL)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                }
-                Section {
-                    #if LCS_DYLIB
-                    Text(L10n.t("添加的源会同步到 LiveContainer 原生源页，与原生页面共用同一份列表。", "Added sources sync to LiveContainer's native Sources page — one shared list."))
-                        .font(.footnote).foregroundStyle(.secondary)
-                    #else
-                    Text(L10n.t("手动添加的源会与 LiveContainer 中已添加的源合并显示。", "Manually added sources are merged with the sources added in LiveContainer."))
-                        .font(.footnote).foregroundStyle(.secondary)
-                    #endif
-                }
-            }
-            .navigationTitle(L10n.t("添加源", "Add Source"))
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button(L10n.t("取消", "Cancel")) { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button(L10n.t("添加", "Add")) {
-                        if let parsedURL { onAdd(parsedURL) }
-                        dismiss()
-                    }
-                    .disabled(parsedURL == nil)
-                }
-            }
-        }
-        .presentationDetents([.medium])
     }
 }
 
@@ -1123,11 +1050,20 @@ struct ManageSourcesView: View {
                 }
                 Section(L10n.t("我的源", "My Sources")) {
                     ForEach(state.managedSourceURLs, id: \.absoluteString) { url in
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(sourceName(for: url)).font(.body)
-                            Text(url.absoluteString)
-                                .font(.footnote).foregroundStyle(.secondary)
-                                .lineLimit(1)
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(sourceName(for: url)).font(.body)
+                                Text(url.absoluteString)
+                                    .font(.footnote).foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer()
+                            Toggle("", isOn: Binding(
+                                get: { !state.disabledSourceURLs.contains(url.absoluteString) },
+                                set: { enabled in
+                                    Task { await state.setSourceEnabled(url, enabled: enabled) }
+                                }))
+                                .labelsHidden()
                         }
                     }
                     .onDelete { offsets in

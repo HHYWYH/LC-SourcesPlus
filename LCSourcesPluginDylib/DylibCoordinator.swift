@@ -38,7 +38,6 @@ final class SourcesPlusCoordinator {
     func start() {
         guard !started else { return }
         started = true
-        SourceService.configureSharedURLCache()
         NotificationCenter.default.addObserver(
             self, selector: #selector(sceneBecameAvailable),
             name: UIScene.didActivateNotification, object: nil)

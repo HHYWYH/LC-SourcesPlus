@@ -403,7 +403,7 @@ struct AppDetailView: View {
                     Button {
                         screenshotSelection = ScreenshotSelection(id: index)
                     } label: {
-                        AsyncImage(url: url) { phase in
+                        CachedAsyncImage(url: url) { phase in
                             switch phase {
                             case .success(let image):
                                 image.resizable().scaledToFit()
@@ -696,7 +696,7 @@ private struct ScreenshotViewer: View {
             Color.black.ignoresSafeArea()
             TabView(selection: $selection) {
                 ForEach(Array(urls.enumerated()), id: \.offset) { index, url in
-                    AsyncImage(url: url) { phase in
+                    CachedAsyncImage(url: url) { phase in
                         switch phase {
                         case .success(let image):
                             image.resizable().scaledToFit()

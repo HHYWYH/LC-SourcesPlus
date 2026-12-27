@@ -11,6 +11,7 @@ enum LiveContainerDiscovery {
     static let manualSourceURLsKey = "ManualSourceURLs"
     static let managedSourceURLsKey = "ManagedSourceURLs"
     static let managedSourcesSeededKey = "ManagedSourcesSeeded"
+    static let disabledSourceURLsKey = "DisabledSourceURLs"
     static let folderBookmarkKey = "LiveContainerFolderBookmark"
     static let cachedSourceURLsKey = "CachedSourceURLs"
     static let cachedInstalledAppsKey = "CachedInstalledApps"
@@ -284,6 +285,11 @@ enum LiveContainerDiscovery {
             AppDefaults.store.set(newValue.map(\.absoluteString),
                                   forKey: managedSourceURLsKey)
         }
+    }
+
+    static var disabledSourceURLs: Set<String> {
+        get { Set(AppDefaults.store.stringArray(forKey: disabledSourceURLsKey) ?? []) }
+        set { AppDefaults.store.set(Array(newValue), forKey: disabledSourceURLsKey) }
     }
 
     static var manualSourceURLs: [URL] {

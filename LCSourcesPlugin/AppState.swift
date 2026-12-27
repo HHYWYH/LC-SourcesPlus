@@ -18,6 +18,7 @@ final class AppState: ObservableObject {
     @Published private(set) var installedApps: [InstalledApp] = []
     @Published private(set) var sourceNames: [String] = []
     @Published private(set) var sourceURLs: [URL] = []
+    @Published private(set) var disabledSourceURLs: Set<String> = LiveContainerDiscovery.disabledSourceURLs
     /// True when the source list came from the cross-instance cache
     /// (running in LC2/LC3, which cannot read the primary's preferences).
     @Published private(set) var sourceURLsFromCache = false
@@ -344,7 +345,9 @@ final class AppState: ObservableObject {
             LiveContainerDiscovery.managedSourceURLs = seed
             AppDefaults.store.set(true, forKey: LiveContainerDiscovery.managedSourcesSeededKey)
         }
+        disabledSourceURLs = LiveContainerDiscovery.disabledSourceURLs
         let urls = LiveContainerDiscovery.managedSourceURLs
+            .filter { !disabledSourceURLs.contains($0.absoluteString) }
         sourceURLs = urls
         AppDefaults.store.set(urls.map(\.absoluteString),
                               forKey: Self.lastSourceURLsKey)
@@ -686,6 +689,15 @@ final class AppState: ObservableObject {
     }
 
     var managedSourceURLs: [URL] { LiveContainerDiscovery.managedSourceURLs }
+
+    func setSourceEnabled(_ url: URL, enabled: Bool) async {
+        var disabled = LiveContainerDiscovery.disabledSourceURLs
+        if enabled { disabled.remove(url.absoluteString) }
+        else { disabled.insert(url.absoluteString) }
+        LiveContainerDiscovery.disabledSourceURLs = disabled
+        disabledSourceURLs = disabled
+        await load()
+    }
 
     func setManualFolder(_ url: URL) async throws {
         try LiveContainerDiscovery.saveFolderBookmark(url)
