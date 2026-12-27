@@ -1,4 +1,4 @@
-name: Build unsigned IPA + dylib
+name: Build unsigned dylib
 
 on:
   push:
@@ -29,8 +29,8 @@ jobs:
       - name: Build (Release, unsigned)
         run: |
           xcodebuild \
-            -project LCSourcesPlugin.xcodeproj \
-            -scheme LCSourcesPlugin \
+            -project LCSourcesPlus.xcodeproj \
+            -scheme LCSourcesPlus \
             -configuration Release \
             -sdk iphoneos \
             -derivedDataPath build \
@@ -38,33 +38,22 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Package unsigned IPA
-        run: |
-          APP_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name '*.app' | head -n 1)
-          echo "App: $APP_PATH"
-          mkdir -p Payload
-          cp -R "$APP_PATH" Payload/
-          zip -r LCSourcesPlugin.ipa Payload
-          ls -lh LCSourcesPlugin.ipa
-
       - name: Package unsigned dylib
         run: |
-          DYLIB_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'LCSourcesPlugin.dylib' | head -n 1)
+          DYLIB_PATH=$(find build/Build/Products/Release-iphoneos -maxdepth 1 -name 'LCSourcesPlus.dylib' | head -n 1)
           if [ -z "$DYLIB_PATH" ]; then
-            echo "LCSourcesPlugin.dylib not found in build products" >&2
+            echo "LCSourcesPlus.dylib not found in build products" >&2
             find build/Build/Products/Release-iphoneos -maxdepth 1 | head -n 50 >&2
             exit 1
           fi
-          cp "$DYLIB_PATH" LCSourcesPlugin.dylib
-          ls -lh LCSourcesPlugin.dylib
+          cp "$DYLIB_PATH" LCSourcesPlus.dylib
+          ls -lh LCSourcesPlus.dylib
 
-      - name: Upload IPA and dylib
+      - name: Upload dylib
         uses: actions/upload-artifact@v4
         with:
-          name: LCSourcesPlugin-ipa
-          path: |
-            LCSourcesPlugin.ipa
-            LCSourcesPlugin.dylib
+          name: LCSourcesPlus-dylib
+          path: LCSourcesPlus.dylib
 
       - name: Publish GitHub Release
         if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[test]')) || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
@@ -78,11 +67,11 @@ jobs:
             exit 1
           fi
           TAG="v${VERSION}"
-          TITLE="源浏览器 v${VERSION}"
+          TITLE="源+ v${VERSION}"
           echo "Publishing release $TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
-            gh release upload "$TAG" LCSourcesPlugin.ipa LCSourcesPlugin.dylib --clobber
+            gh release upload "$TAG" LCSourcesPlus.dylib --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md
           else
-            gh release create "$TAG" LCSourcesPlugin.ipa LCSourcesPlugin.dylib --title "$TITLE" --notes-file RELEASE_NOTES.md
+            gh release create "$TAG" LCSourcesPlus.dylib --title "$TITLE" --notes-file RELEASE_NOTES.md
           fi
