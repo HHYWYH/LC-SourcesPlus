@@ -5,6 +5,11 @@ on:
     branches: [main]
     paths: [project.yml]
   workflow_dispatch:
+    inputs:
+      publish:
+        description: 'Publish GitHub Release'
+        type: boolean
+        default: false
 
 permissions:
   contents: write
@@ -62,6 +67,7 @@ jobs:
             LCSourcesPlugin.dylib
 
       - name: Publish GitHub Release
+        if: ${{ (github.event_name == 'push' && !contains(github.event.head_commit.message, '[test]')) || (github.event_name == 'workflow_dispatch' && inputs.publish) }}
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
