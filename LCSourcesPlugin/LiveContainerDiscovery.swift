@@ -46,6 +46,48 @@ enum LiveContainerDiscovery {
         var usedManualFolder = false
     }
 
+    /// Official add-on channel (LC nightly 2026-12-27+):
+    /// LCUITweakHelper.apps()/hiddenApps() return LCAppModel
+    /// objects. Not in the public header yet, so probe at
+    /// runtime; nil means fall back to file scanning.
+    @MainActor
+    static func officialInstalledApps() -> [InstalledApp]? {
+        guard let cls = NSClassFromString("LCUITweakHelper") else { return nil }
+        typealias Fn = @convention(c) (AnyClass, Selector) -> NSArray
+        var models: [AnyObject] = []
+        for name in ["apps", "hiddenApps"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getClassMethod(cls, selector) else { return nil }
+            let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+            models += fn(cls, selector) as [AnyObject]
+        }
+        var result: [InstalledApp] = []
+        for model in models {
+            guard let info = model.value(forKey: "appInfo") as? NSObject,
+                  let bundleID = info.perform(NSSelectorFromString("bundleIdentifier"))?
+                      .takeUnretainedValue() as? String,
+                  !bundleID.isEmpty else { continue }
+            let version = info.perform(NSSelectorFromString("version"))?
+                .takeUnretainedValue() as? String
+            let name = info.perform(NSSelectorFromString("displayName"))?
+                .takeUnretainedValue() as? String
+            let bundlePath = info.perform(NSSelectorFromString("bundlePath"))?
+                .takeUnretainedValue() as? String ?? ""
+            var build: String?
+            if !bundlePath.isEmpty,
+               let plist = NSDictionary(contentsOfFile: bundlePath + "/Info.plist") {
+                build = plist["CFBundleVersion"] as? String
+            }
+            result.append(InstalledApp(
+                bundleIdentifier: bundleID,
+                name: name ?? bundleID,
+                version: version,
+                buildVersion: build,
+                bundlePath: bundlePath))
+        }
+        return result
+    }
+
     static var homePath: String? {
         let value = ProcessInfo.processInfo.environment["LC_HOME_PATH"]
         return (value?.isEmpty == false) ? value : nil

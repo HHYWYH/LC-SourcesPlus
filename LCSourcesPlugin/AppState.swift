@@ -316,9 +316,17 @@ final class AppState: ObservableObject {
             }
         }
 
-        let discovery = await Task.detached(priority: .userInitiated) {
+        var discovery = await Task.detached(priority: .userInitiated) {
             LiveContainerDiscovery.discover()
         }.value
+        // Prefer the host's own app list when the add-on channel
+        // exists; file scanning stays as fallback.
+        if let official = LiveContainerDiscovery.officialInstalledApps(),
+           !official.isEmpty {
+            discovery.installedApps = official
+            discovery.installedAppsFromCache = false
+            discovery.scannedInstalledCount = official.count
+        }
         applyDiscovery(discovery, includeSourceCacheFlag: true)
 
         // Self-managed source list. First 2.0 launch seeds it once

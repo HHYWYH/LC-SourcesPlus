@@ -42,6 +42,11 @@ final class SourcesPlusCoordinator {
         NotificationCenter.default.addObserver(
             self, selector: #selector(sceneBecameAvailable),
             name: UIScene.didActivateNotification, object: nil)
+        // Host posts this on visibility changes / add-on actions;
+        // install/uninstall still rely on tab-entry refresh.
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appListChanged),
+            name: Notification.Name("LCUIAppListDidChangeNotification"), object: nil)
         DownloadManager.shared.cleanupStaleDownloads()
         updateCountCancellable = AppState.shared.$updateCount
             .receive(on: DispatchQueue.main)
@@ -64,6 +69,10 @@ final class SourcesPlusCoordinator {
         }
         hostingController = hosting
         return hosting
+    }
+
+    @objc private func appListChanged() {
+        Task { await AppState.shared.load() }
     }
 
     @objc private func sceneBecameAvailable() {
