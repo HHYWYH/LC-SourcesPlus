@@ -11,7 +11,12 @@ struct CachedAsyncImage<Content: View>: View {
     }
 
     let url: URL?
-    @ViewBuilder var content: (Phase) -> Content
+    var content: (Phase) -> Content
+
+    init(url: URL?, @ViewBuilder content: @escaping (Phase) -> Content) {
+        self.url = url
+        self.content = content
+    }
     @State private var phase: Phase = .empty
 
     var body: some View {
