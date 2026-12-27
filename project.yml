@@ -1,5 +1,5 @@
-# v1.17.0: IPA + dylib edition, same version for both targets
-name: LCSourcesPlugin
+# 源+ (Sources+) v2.0.0: LiveContainer Add-on dylib only.
+name: LCSourcesPlus
 options:
   bundleIdPrefix: com.jhon
   deploymentTarget:
@@ -8,50 +8,10 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "1.17.0"
-    CURRENT_PROJECT_VERSION: "35"
+    MARKETING_VERSION: "2.0.0"
+    CURRENT_PROJECT_VERSION: "36"
 targets:
-  LCSourcesPlugin:
-    type: application
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - LCSourcesPlugin
-    preBuildScripts:
-      - name: Generate App Icon
-        script: bash "$SRCROOT/Scripts/generate-app-icon.sh"
-    info:
-      path: LCSourcesPlugin/Info.plist
-      properties:
-        CFBundleDisplayName: 源+
-        CFBundleShortVersionString: $(MARKETING_VERSION)
-        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
-        LSRequiresIPhoneOS: true
-        UIApplicationSceneManifest:
-          UIApplicationSupportsMultipleScenes: false
-        UILaunchScreen: {}
-        UISupportedInterfaceOrientations:
-          - UIInterfaceOrientationPortrait
-          - UIInterfaceOrientationLandscapeLeft
-          - UIInterfaceOrientationLandscapeRight
-        BGTaskSchedulerPermittedIdentifiers:
-          - com.jhon.lcsourcesplugin.refresh
-        UIBackgroundModes:
-          - fetch
-          - processing
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.jhon.lcsourcesplugin
-        PRODUCT_NAME: LCSourcesPlugin
-        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
-        ENABLE_USER_SCRIPT_SANDBOXING: NO
-        TARGETED_DEVICE_FAMILY: "1,2"
-        CODE_SIGN_STYLE: Automatic
-  # dylib edition: same code as the IPA, injected into the
-  # LiveContainer host process (developer mode "inject into
-  # LiveContainer itself"). Ships in the same release as the IPA;
-  # version intentionally identical to the app target.
-  LCSourcesPluginDylib:
+  LCSourcesPlus:
     type: library.dynamic
     platform: iOS
     deploymentTarget: "16.0"
@@ -66,13 +26,9 @@ targets:
       - path: LCSourcesPluginDylib
     settings:
       base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.jhon.lcsourcesplugin.dylib
-        PRODUCT_NAME: LCSourcesPlugin
-        # Distinct Swift module name: sharing PRODUCT_NAME with the app
-        # target made both emit LCSourcesPlugin.swiftmodule outputs
-        # ("Multiple commands produce" build failure, run #38). The
-        # built file stays LCSourcesPlugin.dylib via PRODUCT_NAME.
-        PRODUCT_MODULE_NAME: LCSourcesPluginDylib
+        PRODUCT_BUNDLE_IDENTIFIER: com.jhon.sourcesplus
+        PRODUCT_NAME: LCSourcesPlus
+        PRODUCT_MODULE_NAME: LCSourcesPlus
         EXECUTABLE_PREFIX: ""
         MACH_O_TYPE: mh_dylib
         GENERATE_INFOPLIST_FILE: "YES"
@@ -82,30 +38,12 @@ targets:
         OTHER_LDFLAGS: "-Wl,-adhoc_codesign"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
-  LCSourcesPluginTests:
-    type: bundle.unit-test
-    platform: iOS
-    deploymentTarget: "16.0"
-    sources:
-      - LCSourcesPluginTests
-    dependencies:
-      - target: LCSourcesPlugin
-    settings:
-      base:
-        PRODUCT_BUNDLE_IDENTIFIER: com.jhon.lcsourcesplugin.tests
-        GENERATE_INFOPLIST_FILE: YES
 schemes:
-  LCSourcesPlugin:
+  LCSourcesPlus:
     build:
       targets:
-        LCSourcesPlugin: all
-        LCSourcesPluginDylib: all
-        LCSourcesPluginTests: [test]
+        LCSourcesPlus: all
     run:
       config: Debug
-    test:
-      config: Debug
-      targets:
-        - LCSourcesPluginTests
     archive:
       config: Release

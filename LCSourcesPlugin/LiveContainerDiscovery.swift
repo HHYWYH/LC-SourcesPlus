@@ -9,6 +9,8 @@ import ObjectiveC
 enum LiveContainerDiscovery {
     static let sourceURLsKey = "LCAltStoreSourceURLs"
     static let manualSourceURLsKey = "ManualSourceURLs"
+    static let managedSourceURLsKey = "ManagedSourceURLs"
+    static let managedSourcesSeededKey = "ManagedSourcesSeeded"
     static let folderBookmarkKey = "LiveContainerFolderBookmark"
     static let cachedSourceURLsKey = "CachedSourceURLs"
     static let cachedInstalledAppsKey = "CachedInstalledApps"
@@ -226,6 +228,19 @@ enum LiveContainerDiscovery {
             foundKey = true
         }
         return foundKey ? [] : nil
+    }
+
+    /// The plugin's own source list (2.0+: self-managed, no sync
+    /// with LiveContainer's native list).
+    static var managedSourceURLs: [URL] {
+        get {
+            (AppDefaults.store.stringArray(forKey: managedSourceURLsKey) ?? [])
+                .compactMap(parseSourceURLString)
+        }
+        set {
+            AppDefaults.store.set(newValue.map(\.absoluteString),
+                                  forKey: managedSourceURLsKey)
+        }
     }
 
     static var manualSourceURLs: [URL] {

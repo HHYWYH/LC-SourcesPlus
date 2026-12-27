@@ -160,9 +160,8 @@ struct ContentView: View {
                             "Clear all \(clearIgnoresCount ?? 0) ignored record(s)? Updates that are still the latest version will prompt again."))
             }
             .sheet(isPresented: $showingAddSource) {
-                AddSourceView { url in
-                    Task { await state.addManualSource(url) }
-                }
+                ManageSourcesView()
+                    .environmentObject(state)
             }
             .fileImporter(isPresented: $showingFolderImporter,
                           allowedContentTypes: [.folder]) { result in
@@ -305,32 +304,8 @@ struct ContentView: View {
             Button {
                 showingAddSource = true
             } label: {
-                Label(L10n.t("手动添加源 URL", "Add Source URL Manually"), systemImage: "link.badge.plus")
+                Label(L10n.t("管理源", "Manage Sources"), systemImage: "list.bullet.rectangle")
             }
-            Button {
-                showingFolderImporter = true
-            } label: {
-                Label(L10n.t("选择 LiveContainer 文件夹", "Choose LiveContainer Folder"), systemImage: "folder")
-            }
-            if state.hasManualFolder {
-                Button(role: .destructive) {
-                    Task { await state.clearManualFolder() }
-                } label: {
-                    Label(L10n.t("清除已选文件夹", "Clear Selected Folder"), systemImage: "folder.badge.minus")
-                }
-            }
-            if !state.manualSourceURLs.isEmpty {
-                Divider()
-                ForEach(state.manualSourceURLs, id: \.absoluteString) { url in
-                    Button(role: .destructive) {
-                        Task { await state.removeManualSource(url) }
-                    } label: {
-                        Label(L10n.t("移除未同步手动源 \(url.host ?? url.absoluteString)", "Remove Unsynced Source \(url.host ?? url.absoluteString)"),
-                              systemImage: "trash")
-                    }
-                }
-            }
-            Divider()
             Button {
                 showingHistory = true
             } label: {
@@ -353,21 +328,6 @@ struct ContentView: View {
                           systemImage: "bell")
                 }
             }
-            #if LCS_DYLIB
-            Button {
-                NotificationCenter.default.post(
-                    name: Notification.Name("LCSOpenNativeSources"), object: nil)
-            } label: {
-                Label(L10n.t("打开 LC 原生源页", "Open LC Native Sources"),
-                      systemImage: "eye")
-            }
-            Button {
-                showingDeleteSourceHint = true
-            } label: {
-                Label(L10n.t("删除源（在原生源页）", "Remove Source (Native Page)"),
-                      systemImage: "trash")
-            }
-            #endif
             Button {
                 showingInstalledDiagnostics = true
             } label: {
@@ -705,7 +665,7 @@ struct ContentView: View {
                 .font(.subheadline).foregroundStyle(.secondary)
                 .multilineTextAlignment(.center)
             HStack {
-                Button(L10n.t("选择文件夹", "Choose Folder")) { showingFolderImporter = true }
+                Button(L10n.t("管理源", "Manage Sources")) { showingAddSource = true }
                 Button(L10n.t("添加源 URL", "Add Source URL")) { showingAddSource = true }
                 Button(L10n.t("重试", "Retry")) { Task { await state.load(forceNetwork: true) } }
             }
@@ -1111,5 +1071,81 @@ struct InstalledDiagnosticsView: View {
         if let version = app.version { parts.append(L10n.t("版本 \(version)", "Version \(version)")) }
         if let build = app.buildVersion { parts.append(L10n.t("构建 \(build)", "Build \(build)")) }
         return parts.isEmpty ? L10n.t("版本未知", "Unknown version") : parts.joined(separator: " · ")
+    }
+}
+
+
+/// Self-managed source list: add by URL, swipe to delete.
+struct ManageSourcesView: View {
+    @EnvironmentObject private var state: AppState
+    @Environment(\.dismiss) private var dismiss
+    @State private var newURL = ""
+    @State private var errorMessage: String?
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    HStack {
+                        TextField(L10n.t("源 URL", "Source URL"), text: $newURL)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .keyboardType(.URL)
+                        Button(L10n.t("添加", "Add")) { add() }
+                            .disabled(newURL.trimmingCharacters(in: .whitespaces).isEmpty)
+                    }
+                    if let errorMessage {
+                        Text(errorMessage).foregroundStyle(.red).font(.footnote)
+                    }
+                }
+                Section(L10n.t("我的源", "My Sources")) {
+                    ForEach(state.managedSourceURLs, id: \.absoluteString) { url in
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(sourceName(for: url)).font(.body)
+                            Text(url.absoluteString)
+                                .font(.footnote).foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                    }
+                    .onDelete { offsets in
+                        let urls = state.managedSourceURLs
+                        for index in offsets {
+                            Task { await state.removeManagedSource(urls[index]) }
+                        }
+                    }
+                }
+            }
+            .navigationTitle(L10n.t("管理源", "Manage Sources"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.t("完成", "Done")) { dismiss() }
+                }
+            }
+        }
+    }
+
+    private func sourceName(for url: URL) -> String {
+        if let index = state.sourceURLs.firstIndex(of: url),
+           state.sourceNames.indices.contains(index) {
+            return state.sourceNames[index]
+        }
+        return url.host ?? url.absoluteString
+    }
+
+    private func add() {
+        let text = newURL.trimmingCharacters(in: .whitespaces)
+        guard let url = LiveContainerDiscovery.parseSourceURLString(text),
+              url.scheme == "http" || url.scheme == "https" else {
+            errorMessage = L10n.t("URL 格式不对", "Invalid URL")
+            return
+        }
+        if SourceURLNormalizer.contains(state.managedSourceURLs, url) {
+            errorMessage = L10n.t("这个源已经添加过了", "This source is already added")
+            return
+        }
+        errorMessage = nil
+        newURL = ""
+        Task { await state.addManualSource(url) }
     }
 }

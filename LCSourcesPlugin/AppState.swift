@@ -9,7 +9,7 @@ import UIKit
 @MainActor
 final class AppState: ObservableObject {
     static let shared = AppState()
-    nonisolated static let refreshTaskIdentifier = "com.jhon.lcsourcesplugin.refresh"
+    nonisolated static let refreshTaskIdentifier = "com.jhon.sourcesplus.refresh"
 
     @Published private(set) var entries: [AppEntry] = []
     /// Maintained alongside `entries` so the filter bar does not
@@ -321,12 +321,17 @@ final class AppState: ObservableObject {
         }.value
         applyDiscovery(discovery, includeSourceCacheFlag: true)
 
-        // LiveContainer's sources + manually added ones, de-duplicated.
-        var seen = Set<String>()
-        var urls: [URL] = []
-        for url in discovery.sourceURLs + LiveContainerDiscovery.manualSourceURLs {
-            if seen.insert(url.absoluteString).inserted { urls.append(url) }
+        // Self-managed source list. First 2.0 launch seeds it once
+        // from LiveContainer's current list + old manual sources,
+        // then the two lists are independent.
+        if !AppDefaults.store.bool(forKey: LiveContainerDiscovery.managedSourcesSeededKey) {
+            var seenSeed = Set<String>()
+            let seed = (discovery.sourceURLs + LiveContainerDiscovery.manualSourceURLs)
+                .filter { seenSeed.insert($0.absoluteString).inserted }
+            LiveContainerDiscovery.managedSourceURLs = seed
+            AppDefaults.store.set(true, forKey: LiveContainerDiscovery.managedSourcesSeededKey)
         }
+        let urls = LiveContainerDiscovery.managedSourceURLs
         sourceURLs = urls
         AppDefaults.store.set(urls.map(\.absoluteString),
                               forKey: Self.lastSourceURLsKey)
@@ -643,29 +648,14 @@ final class AppState: ObservableObject {
     /// in a guest and cannot write the host's list).
     func addManualSource(_ url: URL, reload: Bool = true) async {
         HistoryStore.shared.noteSourceExplicitlyAdded(url)
-        #if LCS_DYLIB
-        if await Self.addSourceToLiveContainer(url) {
-            // Confirmed in the host list: drop any manual copy.
-            LiveContainerDiscovery.manualSourceURLs =
-                LiveContainerDiscovery.manualSourceURLs.filter {
-                    SourceURLNormalizer.normalized($0)
-                        != SourceURLNormalizer.normalized(url)
-                }
-            if reload { await load() }
-            return
-        }
-        #endif
-        var manual = LiveContainerDiscovery.manualSourceURLs
-        if !SourceURLNormalizer.contains(manual, url) {
-            manual.append(url)
-            LiveContainerDiscovery.manualSourceURLs = manual
+        var managed = LiveContainerDiscovery.managedSourceURLs
+        if !SourceURLNormalizer.contains(managed, url) {
+            managed.append(url)
+            LiveContainerDiscovery.managedSourceURLs = managed
         }
         if reload { await load() }
     }
 
-    /// Add many sources one at a time (history restore). Sequential
-    /// with confirmation each time: firing deep links back-to-back
-    /// risks LiveContainer coalescing them.
     func addSourcesBatch(_ urls: [URL]) async {
         for url in urls {
             await addManualSource(url, reload: false)
@@ -673,68 +663,15 @@ final class AppState: ObservableObject {
         await load()
     }
 
-    #if LCS_DYLIB
-    /// Open the official add-source deep link and poll the host
-    /// defaults until the URL shows up (LC saves before refreshing,
-    /// so this confirms persistence, not just receipt).
-    static func addSourceToLiveContainer(_ source: URL) async -> Bool {
-        if let existing = LiveContainerDiscovery.hostSourceURLs(),
-           SourceURLNormalizer.contains(existing, source) {
-            return true
-        }
-        var components = URLComponents()
-        components.scheme = "livecontainer"
-        components.host = "source"
-        components.queryItems = [URLQueryItem(
-            name: "url", value: source.absoluteString)]
-        guard let link = components.url else { return false }
-        let opened = await withCheckedContinuation {
-            (continuation: CheckedContinuation<Bool, Never>) in
-            UIApplication.shared.open(link, options: [:]) { success in
-                continuation.resume(returning: success)
+    func removeManagedSource(_ url: URL) async {
+        LiveContainerDiscovery.managedSourceURLs =
+            LiveContainerDiscovery.managedSourceURLs.filter {
+                SourceURLNormalizer.normalized($0) != SourceURLNormalizer.normalized(url)
             }
-        }
-        guard opened else { return false }
-        for _ in 0..<20 {
-            try? await Task.sleep(nanoseconds: 250_000_000)
-            if let current = LiveContainerDiscovery.hostSourceURLs(),
-               SourceURLNormalizer.contains(current, source) {
-                return true
-            }
-        }
-        return false
-    }
-
-    /// One-time migration (dylib edition): push manually added
-    /// sources into LiveContainer's own list via the deep link,
-    /// removing each manual copy only after confirmation. Failures
-    /// stay manual and are retried on the next launch.
-    func migrateManualSourcesToLiveContainer() async {
-        let manual = LiveContainerDiscovery.manualSourceURLs
-        guard !manual.isEmpty else { return }
-        var migratedAny = false
-        for url in manual {
-            HistoryStore.shared.noteSourceExplicitlyAdded(url)
-            if await Self.addSourceToLiveContainer(url) {
-                LiveContainerDiscovery.manualSourceURLs =
-                    LiveContainerDiscovery.manualSourceURLs.filter {
-                        SourceURLNormalizer.normalized($0)
-                            != SourceURLNormalizer.normalized(url)
-                    }
-                migratedAny = true
-            }
-        }
-        if migratedAny { await load() }
-    }
-    #endif
-
-    func removeManualSource(_ url: URL) async {
-        LiveContainerDiscovery.manualSourceURLs =
-            LiveContainerDiscovery.manualSourceURLs.filter { $0 != url }
         await load()
     }
 
-    var manualSourceURLs: [URL] { LiveContainerDiscovery.manualSourceURLs }
+    var managedSourceURLs: [URL] { LiveContainerDiscovery.managedSourceURLs }
 
     func setManualFolder(_ url: URL) async throws {
         try LiveContainerDiscovery.saveFolderBookmark(url)
