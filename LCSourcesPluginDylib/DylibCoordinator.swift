@@ -5,6 +5,13 @@ import UIKit
 /// Called from the constructor (see DylibBootstrap.m) when placed
 /// in Tweaks/UIAddOns. The host caches the controller, so this
 /// runs once per window.
+@_cdecl("LCSourcesPlusStart")
+public func lcSourcesPlusStart() {
+    MainActor.assumeIsolated {
+        SourcesPlusCoordinator.shared.start()
+    }
+}
+
 @_cdecl("LCSourcesPlusAddOnTabViewController")
 public func lcSourcesPlusAddOnTabViewController() -> UIViewController {
     MainActor.assumeIsolated {
@@ -26,18 +33,24 @@ final class SourcesPlusCoordinator {
 
     private init() {}
 
+    /// Early start from the constructor: badge works before the
+    /// tab is ever opened.
+    func start() {
+        guard !started else { return }
+        started = true
+        SourceService.configureSharedURLCache()
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(sceneBecameAvailable),
+            name: UIScene.didActivateNotification, object: nil)
+        DownloadManager.shared.cleanupStaleDownloads()
+        updateCountCancellable = AppState.shared.$updateCount
+            .receive(on: DispatchQueue.main)
+            .sink { [weak self] count in self?.applyBadge(count: count) }
+        refreshBadgeIfStale()
+    }
+
     func makeTabViewController() -> UIViewController {
-        if !started {
-            started = true
-            SourceService.configureSharedURLCache()
-            NotificationCenter.default.addObserver(
-                self, selector: #selector(sceneBecameAvailable),
-                name: UIScene.didActivateNotification, object: nil)
-            DownloadManager.shared.cleanupStaleDownloads()
-            updateCountCancellable = AppState.shared.$updateCount
-                .receive(on: DispatchQueue.main)
-                .sink { [weak self] count in self?.applyBadge(count: count) }
-        }
+        start()
         let hosting = SourcesPlusHostingController(
             rootView: ContentView().environmentObject(AppState.shared))
         hosting.view.backgroundColor = .systemGroupedBackground
@@ -80,13 +93,24 @@ final class SourcesPlusCoordinator {
         }
     }
 
-    /// No badge API in the add-on interface; setting it directly
-    /// on our tab item by title works (verified on device).
     private func applyBadge(count: Int) {
+        if setOfficialBadge(count) { return }
+        // Older nightlies without the badge API: set it directly
+        // on our tab item by title (verified on device).
         let items = hostingController?.tabBarController?.tabBar.items ?? []
         for item in items where item.title == "源+" || item.title == "Sources+" {
             item.badgeValue = count > 0 ? "\(count)" : nil
         }
+    }
+
+    private func setOfficialBadge(_ count: Int) -> Bool {
+        let selector = NSSelectorFromString("setBadge:forTab:")
+        guard let cls = NSClassFromString("LCUITweakHelper"),
+              let method = class_getClassMethod(cls, selector) else { return false }
+        typealias Fn = @convention(c) (AnyClass, Selector, NSString?, NSString) -> Bool
+        let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+        let text = count > 0 ? "\(count)" as NSString : nil
+        return fn(cls, selector, text, "sourcesplus")
     }
 }
 

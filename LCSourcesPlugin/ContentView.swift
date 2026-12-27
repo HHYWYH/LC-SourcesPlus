@@ -319,8 +319,7 @@ struct ContentView: View {
                     Label(L10n.t("忽略所有更新（\(state.updateCount)）", "Ignore All Updates (\(state.updateCount))"),
                           systemImage: "bell.slash")
                 }
-            }
-            if !state.ignoredVersions.isEmpty {
+            } else if !state.ignoredVersions.isEmpty {
                 Button {
                     clearIgnoresCount = state.ignoredVersions.count
                 } label: {

@@ -11,6 +11,7 @@
 #include <dlfcn.h>
 
 extern UIViewController *LCSourcesPlusAddOnTabViewController(void);
+extern void LCSourcesPlusStart(void);
 
 @interface LCUITweakHelper : NSObject
 + (void)registerTabBarItem:(UIViewController * (^)(void))vcBuilder
@@ -43,4 +44,9 @@ static void LCSourcesPlusConstructor(void) {
     } tag:@"sourcesplus"
      tabBarText:[language hasPrefix:@"zh"] ? @"源+" : @"Sources+"
      tabBarSystemImage:@"square.grid.2x2"];
+    // Start the data layer now so the update badge is set even
+    // before the tab is first opened (or while it is hidden).
+    dispatch_async(dispatch_get_main_queue(), ^{
+        LCSourcesPlusStart();
+    });
 }
