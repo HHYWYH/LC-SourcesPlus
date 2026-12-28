@@ -39,6 +39,10 @@ final class DownloadManager: ObservableObject {
     private var observers: [String: NSKeyValueObservation] = [:]
     private var handlers: [String: Handlers] = [:]
     private var readyExpiry: [String: DispatchWorkItem] = [:]
+    private var sources: [String: URL] = [:]
+    private var waiting: [String] = []
+    /// Set by SilentInstall: true while a handoff is in progress.
+    var isInstallBusy: () -> Bool = { false }
 
     private init() {
         cleanupStaleDownloads()
@@ -64,8 +68,14 @@ final class DownloadManager: ObservableObject {
                 self.handlers[id] = handlers
             }
         case .ready:
-            self.handlers[id] = handlers
-            install(id)
+            if sources[id] != downloadURL {
+                // Another version was picked: never reuse the file.
+                clearReady(id)
+                start(id: id, url: downloadURL, handlers: handlers)
+            } else {
+                self.handlers[id] = handlers
+                install(id)
+            }
         case .failed, nil:
             start(id: id, url: downloadURL, handlers: handlers)
         }
@@ -75,6 +85,7 @@ final class DownloadManager: ObservableObject {
         let id = BundleID.normalized(id)
         guard tasks[id] == nil else { return }
         self.handlers[id] = handlers
+        sources[id] = url
         let directory = Self.downloadsDirectory
         let file = directory.appendingPathComponent(
             UUID().uuidString + ".ipa")
@@ -132,17 +143,33 @@ final class DownloadManager: ObservableObject {
     /// clears it via `clearReady`.
     func install(_ bundleIdentifier: String) {
         let id = BundleID.normalized(bundleIdentifier)
-        guard case .ready(let file) = phases[id] else { return }
+        guard case .ready(let file) = phases[id],
+              let source = sources[id] else { return }
+        if isInstallBusy() {
+            if !waiting.contains(id) { waiting.append(id) }
+            return
+        }
         handlers[id]?.onHandoff()
         NotificationCenter.default.post(
             name: Notification.Name("SourcesPlusInstallHandoff"),
-            object: nil, userInfo: ["bundleIdentifier": id])
+            object: nil, userInfo: ["bundleIdentifier": id, "downloadURL": source])
         InstallLauncher.launch(downloadURL: file) { [weak self] in
             Task { @MainActor in
                 self?.handlers[id]?.onLaunchFailure()
             }
         }
     }
+
+    /// Previous install succeeded: hand over the next ready file.
+    func installNext() {
+        while !waiting.isEmpty {
+            let id = waiting.removeFirst()
+            if case .ready = phases[id] { install(id); return }
+        }
+    }
+
+    /// Error or timeout: stop; buttons keep offering 安装.
+    func dropWaiting() { waiting = [] }
 
     /// Installation scan-confirmed: drop the ready file and phase.
     func clearReady(_ bundleIdentifier: String) {

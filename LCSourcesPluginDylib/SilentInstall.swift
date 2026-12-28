@@ -14,7 +14,7 @@ final class SilentInstall {
     private struct Armed {
         let bundleIdentifier: String
         let expectedPath: String
-        let modelID: ObjectIdentifier
+        let model: AnyObject
         let deadline: Date
         var autoChosen = false
         var userSwitchedTab = false
@@ -35,18 +35,30 @@ final class SilentInstall {
             name: Notification.Name("LCUITabSelectionDidChangeNotification"),
             object: nil)
         installPresentHook()
+        DownloadManager.shared.isInstallBusy = { [weak self] in
+            self?.armed.map { Date() < $0.deadline } ?? false
+        }
+    }
+
+    private func disarm() {
+        armed = nil
+        stopPolling()
+        DownloadManager.shared.dropWaiting()
     }
 
     // MARK: Arming
 
     @objc private func handoff(_ note: Notification) {
         guard AppDefaults.store.bool(forKey: Self.defaultsKey),
-              let bundleID = note.userInfo?["bundleIdentifier"] as? String
+              let bundleID = note.userInfo?["bundleIdentifier"] as? String,
+              let url = note.userInfo?["downloadURL"] as? URL
         else { return }
-        // Only genuine updates arm: source version above installed.
-        guard let entry = AppState.shared.entries.first(where: {
+        // Arm only for the latest version of a real update, so an
+        // older version row can never downgrade silently.
+        guard AppState.shared.entries.contains(where: {
             $0.app.bundleIdentifier.lowercased() == bundleID.lowercased()
-        }), entry.updateInfo != nil else { return }
+                && $0.updateInfo != nil && $0.downloadURL == url
+        }) else { return }
         // Count every copy, visible and hidden.
         let copies = Self.allModels().filter {
             Self.bundleIdentifier(of: $0)?.lowercased() == bundleID.lowercased()
@@ -54,7 +66,7 @@ final class SilentInstall {
         guard copies.count == 1, let model = copies.first,
               let path = Self.relativeBundlePath(of: model) else { return }
         armed = Armed(bundleIdentifier: bundleID, expectedPath: path,
-                      modelID: ObjectIdentifier(model),
+                      model: model,
                       deadline: Date().addingTimeInterval(300))
         selectTab("apps")
         startPolling()
@@ -71,14 +83,13 @@ final class SilentInstall {
 
     fileprivate func presented(_ vc: UIViewController) {
         guard var current = armed, Date() < current.deadline else {
-            armed = nil
+            if armed != nil { disarm() }
             return
         }
         guard let alert = vc as? UIAlertController else { return }
         if current.autoChosen {
             // Any later alert is an error/result: stay and show it.
-            armed = nil
-            stopPolling()
+            disarm()
             return
         }
         let actions = alert.actions
@@ -87,15 +98,18 @@ final class SilentInstall {
               let target = actions.first(where: { $0.style == .destructive }),
               target.title == current.expectedPath,
               target.responds(to: NSSelectorFromString("handler")),
-              let block = target.value(forKey: "handler") else { return }
+              let block = target.value(forKey: "handler") else {
+            // Unexpected alert (e.g. an error): give up for good.
+            disarm()
+            return
+        }
         current.autoChosen = true
         armed = current
         typealias Handler = @convention(block) (UIAlertAction) -> Void
         // Let the alert finish presenting before choosing.
         DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
-            alert.dismiss(animated: false) {
-                unsafeBitCast(block as AnyObject, to: Handler.self)(target)
-            }
+            // LC's handler dismisses the alert itself.
+            unsafeBitCast(block as AnyObject, to: Handler.self)(target)
         }
     }
 
@@ -116,20 +130,28 @@ final class SilentInstall {
     private func poll() {
         guard let current = armed else { stopPolling(); return }
         if Date() >= current.deadline {
-            armed = nil
-            stopPolling()
+            disarm()
             return
         }
         guard current.autoChosen else { return }
         let replacement = Self.allModels().first {
             Self.relativeBundlePath(of: $0) == current.expectedPath
         }
-        if let replacement, ObjectIdentifier(replacement) != current.modelID {
+        if let replacement, replacement !== current.model {
             let shouldReturn = !current.userSwitchedTab
             armed = nil
             stopPolling()
             if shouldReturn { selectTab("sourcesplus") }
-            Task { await AppState.shared.load() }
+            Task {
+                await AppState.shared.load()
+                // Give LC a moment to leave its installing state.
+                try? await Task.sleep(nanoseconds: 1_000_000_000)
+                if shouldReturn {
+                    DownloadManager.shared.installNext()
+                } else {
+                    DownloadManager.shared.dropWaiting()
+                }
+            }
         }
     }
 
