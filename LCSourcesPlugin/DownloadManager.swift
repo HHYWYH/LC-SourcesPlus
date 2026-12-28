@@ -134,6 +134,9 @@ final class DownloadManager: ObservableObject {
         let id = BundleID.normalized(bundleIdentifier)
         guard case .ready(let file) = phases[id] else { return }
         handlers[id]?.onHandoff()
+        NotificationCenter.default.post(
+            name: Notification.Name("SourcesPlusInstallHandoff"),
+            object: nil, userInfo: ["bundleIdentifier": id])
         InstallLauncher.launch(downloadURL: file) { [weak self] in
             Task { @MainActor in
                 self?.handlers[id]?.onLaunchFailure()

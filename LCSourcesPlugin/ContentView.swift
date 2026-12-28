@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var onlyUpdates = false
     @State private var selectedEntry: AppEntry?
     @State private var showingAddSource = false
+    @State private var showingAdvanced = false
     @State private var showingHistory = false
     @State private var showingDeleteSourceHint = false
     @State private var ignoreAllCount: Int?
@@ -180,6 +181,9 @@ struct ContentView: View {
                 ManageSourcesView()
                     .environmentObject(state)
             }
+            .sheet(isPresented: $showingAdvanced) {
+                AdvancedOptionsView()
+            }
             .alert(L10n.t("安装使用说明", "How to Install"), isPresented: $showingInstallGuide) {
                 Button(L10n.t("好", "OK"), role: .cancel) {}
             } message: {
@@ -333,6 +337,11 @@ struct ContentView: View {
                 showingInstallGuide = true
             } label: {
                 Label(L10n.t("安装使用说明", "How to Install"), systemImage: "arrow.up.forward.app")
+            }
+            Button {
+                showingAdvanced = true
+            } label: {
+                Label(L10n.t("高级选项", "Advanced"), systemImage: "gearshape.2")
             }
             #if !LCS_DYLIB
             Button {
@@ -929,6 +938,56 @@ struct AppIcon: View {
             RoundedRectangle(cornerRadius: size * 0.22)
                 .stroke(Color.primary.opacity(0.08), lineWidth: 1)
         )
+    }
+}
+
+struct AdvancedOptionsView: View {
+    @Environment(\.dismiss) private var dismiss
+    @State private var silentInstall =
+        AppDefaults.store.bool(forKey: "SilentInstallEnabled")
+    @State private var confirmingEnable = false
+
+    var body: some View {
+        NavigationStack {
+            List {
+                Section {
+                    Toggle(L10n.t("静默安装", "Silent Install"), isOn: Binding(
+                        get: { silentInstall },
+                        set: { enabled in
+                            if enabled {
+                                confirmingEnable = true
+                            } else {
+                                silentInstall = false
+                                AppDefaults.store.set(false, forKey: "SilentInstallEnabled")
+                            }
+                        }))
+                    Text(L10n.t("覆盖更新时自动选择「替换现有应用」，装完自动跳回源+。仅对版本高于已装的更新生效；同 ID 多副本、隐藏应用验证、错误提示仍照常出现。",
+                                "Automatically chooses Replace for updates and returns to Sources+ when done. Only for updates newer than the installed version; multiple copies, hidden-app authentication and errors still prompt."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                } header: {
+                    Text(L10n.t("安装", "Install"))
+                }
+            }
+            .navigationTitle(L10n.t("高级选项", "Advanced"))
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .confirmationAction) {
+                    Button(L10n.t("完成", "Done")) { dismiss() }
+                }
+            }
+            .alert(L10n.t("开启静默安装？", "Enable Silent Install?"),
+                   isPresented: $confirmingEnable) {
+                Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+                Button(L10n.t("我了解风险，开启", "I Understand, Enable"),
+                       role: .destructive) {
+                    silentInstall = true
+                    AppDefaults.store.set(true, forKey: "SilentInstallEnabled")
+                }
+            } message: {
+                Text(L10n.t("更新将不再弹出替换确认。LiveContainer 会先删除旧版本再移入新包签名，签名失败时旧版本已经丢失且无法回滚。源被投毒或新版本有问题时也会无提示覆盖。仅建议配合可信源使用。",
+                            "Updates will no longer ask before replacing. LiveContainer deletes the old version before moving and signing the new package, so a signing failure loses the working version with no rollback. A compromised source or broken update will also overwrite silently. Use only with trusted sources."))
+            }
+        }
     }
 }
 

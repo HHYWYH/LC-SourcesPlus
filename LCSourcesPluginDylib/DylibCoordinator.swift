@@ -51,6 +51,7 @@ final class SourcesPlusCoordinator {
             .receive(on: DispatchQueue.main)
             .sink { [weak self] count in self?.applyBadge(count: count) }
         refreshBadgeIfStale()
+        SilentInstall.shared.start()
     }
 
     func makeTabViewController() -> UIViewController {

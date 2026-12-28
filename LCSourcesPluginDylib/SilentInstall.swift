@@ -1,0 +1,194 @@
+import Foundation
+import UIKit
+
+/// Silent overwrite update: when enabled, a plugin-initiated
+/// update handoff auto-chooses LiveContainer's replace option
+/// under strict checks, then returns to the Sources+ tab when
+/// the installed model object is replaced. Any mismatch leaves
+/// the official prompt untouched.
+@MainActor
+final class SilentInstall {
+    static let shared = SilentInstall()
+    static let defaultsKey = "SilentInstallEnabled"
+
+    private struct Armed {
+        let bundleIdentifier: String
+        let expectedPath: String
+        let modelID: ObjectIdentifier
+        let deadline: Date
+        var autoChosen = false
+        var userSwitchedTab = false
+    }
+
+    private var armed: Armed?
+    private var pollTimer: Timer?
+    private var hookInstalled = false
+
+    private init() {}
+
+    func start() {
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(handoff(_:)),
+            name: Notification.Name("SourcesPlusInstallHandoff"), object: nil)
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(tabChanged(_:)),
+            name: Notification.Name("LCUITabSelectionDidChangeNotification"),
+            object: nil)
+        installPresentHook()
+    }
+
+    // MARK: Arming
+
+    @objc private func handoff(_ note: Notification) {
+        guard AppDefaults.store.bool(forKey: Self.defaultsKey),
+              let bundleID = note.userInfo?["bundleIdentifier"] as? String
+        else { return }
+        // Only genuine updates arm: source version above installed.
+        guard let entry = AppState.shared.entries.first(where: {
+            $0.app.bundleIdentifier.lowercased() == bundleID.lowercased()
+        }), entry.updateInfo != nil else { return }
+        // Count every copy, visible and hidden.
+        let copies = Self.allModels().filter {
+            Self.bundleIdentifier(of: $0)?.lowercased() == bundleID.lowercased()
+        }
+        guard copies.count == 1, let model = copies.first,
+              let path = Self.relativeBundlePath(of: model) else { return }
+        armed = Armed(bundleIdentifier: bundleID, expectedPath: path,
+                      modelID: ObjectIdentifier(model),
+                      deadline: Date().addingTimeInterval(300))
+        selectTab("apps")
+        startPolling()
+    }
+
+    @objc private func tabChanged(_ note: Notification) {
+        guard armed != nil, let tag = note.object as? String else { return }
+        if tag != "apps" && tag != "sourcesplus" {
+            armed?.userSwitchedTab = true
+        }
+    }
+
+    // MARK: Alert auto-choice
+
+    fileprivate func presented(_ vc: UIViewController) {
+        guard var current = armed, Date() < current.deadline else {
+            armed = nil
+            return
+        }
+        guard let alert = vc as? UIAlertController else { return }
+        if current.autoChosen {
+            // Any later alert is an error/result: stay and show it.
+            armed = nil
+            stopPolling()
+            return
+        }
+        let actions = alert.actions
+        guard alert.preferredStyle == .alert, actions.count == 3,
+              actions.map(\.style.rawValue).sorted() == [0, 1, 2],
+              let target = actions.first(where: { $0.style == .destructive }),
+              target.title == current.expectedPath,
+              target.responds(to: NSSelectorFromString("handler")),
+              let block = target.value(forKey: "handler") else { return }
+        current.autoChosen = true
+        armed = current
+        typealias Handler = @convention(block) (UIAlertAction) -> Void
+        // Let the alert finish presenting before choosing.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) {
+            alert.dismiss(animated: false) {
+                unsafeBitCast(block as AnyObject, to: Handler.self)(target)
+            }
+        }
+    }
+
+    // MARK: Completion polling
+
+    private func startPolling() {
+        stopPolling()
+        pollTimer = Timer.scheduledTimer(withTimeInterval: 1, repeats: true) { _ in
+            Task { @MainActor in SilentInstall.shared.poll() }
+        }
+    }
+
+    private func stopPolling() {
+        pollTimer?.invalidate()
+        pollTimer = nil
+    }
+
+    private func poll() {
+        guard let current = armed else { stopPolling(); return }
+        if Date() >= current.deadline {
+            armed = nil
+            stopPolling()
+            return
+        }
+        guard current.autoChosen else { return }
+        let replacement = Self.allModels().first {
+            Self.relativeBundlePath(of: $0) == current.expectedPath
+        }
+        if let replacement, ObjectIdentifier(replacement) != current.modelID {
+            let shouldReturn = !current.userSwitchedTab
+            armed = nil
+            stopPolling()
+            if shouldReturn { selectTab("sourcesplus") }
+            Task { await AppState.shared.load() }
+        }
+    }
+
+    // MARK: Host runtime access
+
+    private func selectTab(_ tag: String) {
+        let selector = NSSelectorFromString("selectTab:")
+        guard let cls = NSClassFromString("LCUITweakHelper"),
+              let method = class_getClassMethod(cls, selector) else { return }
+        typealias Fn = @convention(c) (AnyClass, Selector, NSString) -> Bool
+        _ = unsafeBitCast(method_getImplementation(method), to: Fn.self)(
+            cls, selector, tag as NSString)
+    }
+
+    private static func allModels() -> [AnyObject] {
+        guard let cls = NSClassFromString("LCUITweakHelper") else { return [] }
+        typealias Fn = @convention(c) (AnyClass, Selector) -> NSArray
+        var result: [AnyObject] = []
+        for name in ["apps", "hiddenApps"] {
+            let selector = NSSelectorFromString(name)
+            guard let method = class_getClassMethod(cls, selector) else { return [] }
+            let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
+            result += fn(cls, selector) as [AnyObject]
+        }
+        return result
+    }
+
+    private static func appInfo(of model: AnyObject) -> NSObject? {
+        model.value(forKey: "appInfo") as? NSObject
+    }
+
+    private static func bundleIdentifier(of model: AnyObject) -> String? {
+        appInfo(of: model)?.perform(NSSelectorFromString("bundleIdentifier"))?
+            .takeUnretainedValue() as? String
+    }
+
+    private static func relativeBundlePath(of model: AnyObject) -> String? {
+        appInfo(of: model)?.value(forKey: "relativeBundlePath") as? String
+    }
+
+    // MARK: Present hook
+
+    private func installPresentHook() {
+        guard !hookInstalled else { return }
+        hookInstalled = true
+        let original = #selector(UIViewController.present(_:animated:completion:))
+        let swizzled = #selector(UIViewController.sourcesPlus_present(_:animated:completion:))
+        guard let originalMethod = class_getInstanceMethod(UIViewController.self, original),
+              let swizzledMethod = class_getInstanceMethod(UIViewController.self, swizzled)
+        else { return }
+        method_exchangeImplementations(originalMethod, swizzledMethod)
+    }
+}
+
+extension UIViewController {
+    @objc func sourcesPlus_present(_ vc: UIViewController, animated: Bool,
+                                   completion: (() -> Void)? = nil) {
+        // After the exchange this calls the original implementation.
+        sourcesPlus_present(vc, animated: animated, completion: completion)
+        Task { @MainActor in SilentInstall.shared.presented(vc) }
+    }
+}
