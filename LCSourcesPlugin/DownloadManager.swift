@@ -164,7 +164,13 @@ final class DownloadManager: ObservableObject {
     func installNext() {
         while !waiting.isEmpty {
             let id = waiting.removeFirst()
-            if case .ready = phases[id] { install(id); return }
+            if case .ready = phases[id] {
+                install(id)
+                // Not armed (e.g. new install): chain ends here,
+                // drop the rest instead of installing them later.
+                if !isInstallBusy() { dropWaiting() }
+                return
+            }
         }
     }
 

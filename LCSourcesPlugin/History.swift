@@ -580,7 +580,9 @@ final class HistoryStore: ObservableObject {
                                 record.bundleIdentifier)
                         }
                     case nil:
-                        break
+                        // Cancelled or expired before handoff:
+                        // surface retry/skip instead of waiting forever.
+                        if handedOffAt == nil { downloadFailed = true }
                     }
                     if downloadFailed { break }
                     #endif
