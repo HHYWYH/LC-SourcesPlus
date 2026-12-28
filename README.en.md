@@ -25,7 +25,7 @@
 <table align="center">
   <tr>
     <td align="center"><img src="docs/screenshots/list.jpeg" width="220" alt="Sources+ list"></td>
-    <td align="center"><img src="docs/screenshots/menu.jpeg" width="220" alt="Sources+ menu"></td>
+    <td align="center"><img src="docs/screenshots/menu.jpeg?v=2" width="220" alt="Sources+ menu"></td>
     <td align="center"><img src="docs/screenshots/silent-install.jpeg" width="220" alt="Silent Install (Experimental)"></td>
   </tr>
   <tr>

@@ -25,7 +25,7 @@
 <table align="center">
   <tr>
     <td align="center"><img src="docs/screenshots/list.jpeg" width="220" alt="源+ 列表"></td>
-    <td align="center"><img src="docs/screenshots/menu.jpeg" width="220" alt="源+ 菜单"></td>
+    <td align="center"><img src="docs/screenshots/menu.jpeg?v=2" width="220" alt="源+ 菜单"></td>
     <td align="center"><img src="docs/screenshots/silent-install.jpeg" width="220" alt="静默安装（实验）"></td>
   </tr>
   <tr>
