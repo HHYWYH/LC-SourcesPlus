@@ -23,9 +23,9 @@
 > **2.0 is a standalone add-on**: built on the latest Add-on-capable LiveContainer (nightly), dylib only, no longer compatible with older LiveContainer versions, no IPA edition. It manages its own source list, independent of LiveContainer's native Sources page.
 
 <p align="center">
-  <img src="docs/screenshots/list.jpg" width="240" alt="Sources+ list">
-  <img src="docs/screenshots/menu.jpg" width="240" alt="Sources+ menu">
-  <img src="docs/screenshots/silent-install.jpg" width="240" alt="Silent Install (Experimental)">
+  <img src="docs/screenshots/list.jpeg" width="240" alt="Sources+ list">
+  <img src="docs/screenshots/menu.jpeg" width="240" alt="Sources+ menu">
+  <img src="docs/screenshots/silent-install.jpeg" width="240" alt="Silent Install (Experimental)">
 </p>
 
 ## Install

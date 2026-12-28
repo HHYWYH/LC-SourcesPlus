@@ -23,9 +23,9 @@
 > **2.0 起为独立插件**：基于最新 Add-on 版 LiveContainer（nightly），只提供 dylib，不再兼容旧版 LiveContainer，不再提供 IPA。插件自行管理源列表，不与 LiveContainer 原生源页同步。
 
 <p align="center">
-  <img src="docs/screenshots/list.jpg" width="240" alt="源+ 列表">
-  <img src="docs/screenshots/menu.jpg" width="240" alt="源+ 菜单">
-  <img src="docs/screenshots/silent-install.jpg" width="240" alt="静默安装（实验）">
+  <img src="docs/screenshots/list.jpeg" width="240" alt="源+ 列表">
+  <img src="docs/screenshots/menu.jpeg" width="240" alt="源+ 菜单">
+  <img src="docs/screenshots/silent-install.jpeg" width="240" alt="静默安装（实验）">
 </p>
 
 ## 安装
