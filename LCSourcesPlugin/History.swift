@@ -657,7 +657,6 @@ struct HistoryView: View {
     @Environment(\.dismiss) private var dismiss
     @ObservedObject private var history = HistoryStore.shared
     @ObservedObject private var downloads = DownloadManager.shared
-    @State private var selectedEntry: AppEntry?
     @State private var showingImporter = false
     @State private var exportFile: ExportFile?
     @State private var alertMessage: String?
@@ -711,9 +710,6 @@ struct HistoryView: View {
                 ToolbarItem(placement: .confirmationAction) {
                     Button(L10n.t("完成", "Done")) { dismiss() }
                 }
-            }
-            .navigationDestination(item: $selectedEntry) { entry in
-                AppDetailView(entry: entry)
             }
             .sheet(item: $exportFile) { file in
                 ActivityShareView(items: [file.url])
@@ -995,7 +991,7 @@ struct HistoryView: View {
         if let entry = entryByID[record.id] {
             AppCard(entry: entry,
                     downloadPhase: downloads.phase(for: record.id),
-                    onOpen: { selectedEntry = entry },
+                    onOpen: {},
                     onInstall: { reinstall(record, isBlacklisted: isBlacklisted) })
         } else {
             HStack(alignment: .top, spacing: 12) {
