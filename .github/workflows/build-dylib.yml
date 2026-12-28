@@ -73,7 +73,7 @@ jobs:
           echo "Publishing release $TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
             gh release upload "$TAG" LCSourcesPlus.dylib --clobber
-            gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md
+            gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md --prerelease
           else
-            gh release create "$TAG" LCSourcesPlus.dylib --title "$TITLE" --notes-file RELEASE_NOTES.md
+            gh release create "$TAG" LCSourcesPlus.dylib --title "$TITLE" --notes-file RELEASE_NOTES.md --prerelease
           fi
