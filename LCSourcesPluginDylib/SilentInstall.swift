@@ -80,7 +80,10 @@ final class SilentInstall {
                           model: model,
                           deadline: Date().addingTimeInterval(300))
         }
-        showCover()
+        let entry = AppState.shared.entries.first {
+            $0.app.bundleIdentifier.lowercased() == bundleID.lowercased()
+        }
+        showCover(appName: entry?.app.name, iconURL: entry?.iconURL)
         selectTab("apps")
         startPolling()
     }
@@ -183,7 +186,7 @@ final class SilentInstall {
     /// presents its replace prompt underneath, the hook auto-chooses,
     /// and the user never sees the jump. A separate window does not
     /// affect LC's presenter checks.
-    private func showCover() {
+    private func showCover(appName: String?, iconURL: URL?) {
         guard coverWindow == nil,
               let scene = UIApplication.shared.connectedScenes
                   .first(where: { $0.activationState == .foregroundActive })
@@ -191,26 +194,81 @@ final class SilentInstall {
         let window = UIWindow(windowScene: scene)
         window.windowLevel = UIWindow.Level(rawValue: 1999)
         let vc = UIViewController()
-        vc.view.backgroundColor = UIColor.black.withAlphaComponent(0.45)
-        let spinner = UIActivityIndicatorView(style: .large)
-        spinner.color = .white
+        // Blurred snapshot of the current screen as backdrop.
+        if let key = scene.windows.first(where: { $0.isKeyWindow }) {
+            let renderer = UIGraphicsImageRenderer(bounds: key.bounds)
+            let shot = renderer.image { _ in
+                key.drawHierarchy(in: key.bounds, afterScreenUpdates: false)
+            }
+            let imageView = UIImageView(image: shot)
+            imageView.frame = key.bounds
+            imageView.contentMode = .scaleAspectFill
+            vc.view.addSubview(imageView)
+            let blur = UIVisualEffectView(
+                effect: UIBlurEffect(style: .systemMaterial))
+            blur.frame = key.bounds
+            vc.view.addSubview(blur)
+        } else {
+            vc.view.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        }
+        // Center glass card: icon, name, spinner.
+        let card = UIVisualEffectView(
+            effect: UIBlurEffect(style: .systemThinMaterial))
+        card.layer.cornerRadius = 24
+        card.clipsToBounds = true
+        card.translatesAutoresizingMaskIntoConstraints = false
+        let icon = UIImageView()
+        icon.contentMode = .scaleAspectFill
+        icon.layer.cornerRadius = 14
+        icon.clipsToBounds = true
+        icon.backgroundColor = .tertiarySystemFill
+        icon.translatesAutoresizingMaskIntoConstraints = false
+        if let iconURL {
+            Task {
+                if let (data, _) = try? await SourceService.imageSession
+                    .data(from: iconURL),
+                   let image = UIImage(data: data) {
+                    icon.image = image
+                }
+            }
+        }
+        let name = UILabel()
+        name.text = appName ?? L10n.t("应用", "App")
+        name.font = .preferredFont(forTextStyle: .headline)
+        name.textAlignment = .center
+        let status = UILabel()
+        status.text = L10n.t("正在安装…", "Installing…")
+        status.font = .preferredFont(forTextStyle: .subheadline)
+        status.textColor = .secondaryLabel
+        status.textAlignment = .center
+        let spinner = UIActivityIndicatorView(style: .medium)
         spinner.startAnimating()
-        let label = UILabel()
-        label.text = L10n.t("正在安装…", "Installing…")
-        label.textColor = .white
-        label.font = .preferredFont(forTextStyle: .headline)
-        let stack = UIStackView(arrangedSubviews: [spinner, label])
+        let stack = UIStackView(arrangedSubviews: [icon, name, status, spinner])
         stack.axis = .vertical
         stack.alignment = .center
-        stack.spacing = 16
+        stack.spacing = 10
         stack.translatesAutoresizingMaskIntoConstraints = false
-        vc.view.addSubview(stack)
+        card.contentView.addSubview(stack)
+        vc.view.addSubview(card)
         NSLayoutConstraint.activate([
-            stack.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor),
-            stack.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor),
+            icon.widthAnchor.constraint(equalToConstant: 64),
+            icon.heightAnchor.constraint(equalToConstant: 64),
+            stack.topAnchor.constraint(
+                equalTo: card.contentView.topAnchor, constant: 24),
+            stack.bottomAnchor.constraint(
+                equalTo: card.contentView.bottomAnchor, constant: -24),
+            stack.leadingAnchor.constraint(
+                equalTo: card.contentView.leadingAnchor, constant: 32),
+            stack.trailingAnchor.constraint(
+                equalTo: card.contentView.trailingAnchor, constant: -32),
+            card.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor),
+            card.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor),
+            card.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
         ])
         window.rootViewController = vc
+        window.alpha = 0
         window.isHidden = false
+        UIView.animate(withDuration: 0.25) { window.alpha = 1 }
         coverWindow = window
     }
 
