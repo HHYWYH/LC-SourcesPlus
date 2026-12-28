@@ -21,6 +21,7 @@ final class SilentInstall {
     }
 
     private var armed: Armed?
+    private var coverWindow: UIWindow?
     private var pollTimer: Timer?
     private var hookInstalled = false
 
@@ -42,6 +43,7 @@ final class SilentInstall {
 
     private func disarm() {
         armed = nil
+        hideCover()
         stopPolling()
         DownloadManager.shared.dropWaiting()
     }
@@ -78,6 +80,7 @@ final class SilentInstall {
                           model: model,
                           deadline: Date().addingTimeInterval(300))
         }
+        showCover()
         selectTab("apps")
         startPolling()
     }
@@ -158,6 +161,7 @@ final class SilentInstall {
         if let replacement, replacement !== current.model {
             let shouldReturn = !current.userSwitchedTab
             armed = nil
+            hideCover()
             stopPolling()
             if shouldReturn { selectTab("sourcesplus") }
             Task {
@@ -171,6 +175,48 @@ final class SilentInstall {
                 }
             }
         }
+    }
+
+    // MARK: Cover window
+
+    /// Full-screen cover in its own window: LC switches tabs and
+    /// presents its replace prompt underneath, the hook auto-chooses,
+    /// and the user never sees the jump. A separate window does not
+    /// affect LC's presenter checks.
+    private func showCover() {
+        guard coverWindow == nil,
+              let scene = UIApplication.shared.connectedScenes
+                  .first(where: { $0.activationState == .foregroundActive })
+                  as? UIWindowScene else { return }
+        let window = UIWindow(windowScene: scene)
+        window.windowLevel = UIWindow.Level(rawValue: 1999)
+        let vc = UIViewController()
+        vc.view.backgroundColor = UIColor.black.withAlphaComponent(0.45)
+        let spinner = UIActivityIndicatorView(style: .large)
+        spinner.color = .white
+        spinner.startAnimating()
+        let label = UILabel()
+        label.text = L10n.t("正在安装…", "Installing…")
+        label.textColor = .white
+        label.font = .preferredFont(forTextStyle: .headline)
+        let stack = UIStackView(arrangedSubviews: [spinner, label])
+        stack.axis = .vertical
+        stack.alignment = .center
+        stack.spacing = 16
+        stack.translatesAutoresizingMaskIntoConstraints = false
+        vc.view.addSubview(stack)
+        NSLayoutConstraint.activate([
+            stack.centerXAnchor.constraint(equalTo: vc.view.centerXAnchor),
+            stack.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor),
+        ])
+        window.rootViewController = vc
+        window.isHidden = false
+        coverWindow = window
+    }
+
+    private func hideCover() {
+        coverWindow?.isHidden = true
+        coverWindow = nil
     }
 
     // MARK: Host runtime access
