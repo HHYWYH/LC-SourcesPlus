@@ -951,7 +951,7 @@ struct AdvancedOptionsView: View {
         NavigationStack {
             List {
                 Section {
-                    Toggle(L10n.t("静默安装", "Silent Install"), isOn: Binding(
+                    Toggle(L10n.t("静默安装（实验）", "Silent Install (Experimental)"), isOn: Binding(
                         get: { silentInstall },
                         set: { enabled in
                             if enabled {
@@ -975,7 +975,7 @@ struct AdvancedOptionsView: View {
                     Button(L10n.t("完成", "Done")) { dismiss() }
                 }
             }
-            .alert(L10n.t("开启静默安装？", "Enable Silent Install?"),
+            .alert(L10n.t("开启静默安装（实验）？", "Enable Silent Install (Experimental)?"),
                    isPresented: $confirmingEnable) {
                 Button(L10n.t("取消", "Cancel"), role: .cancel) {}
                 Button(L10n.t("我了解风险，开启", "I Understand, Enable"),
