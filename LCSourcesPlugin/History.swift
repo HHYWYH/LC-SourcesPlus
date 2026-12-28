@@ -457,7 +457,7 @@ final class HistoryStore: ObservableObject {
     private var launchFailed = false
     /// Bundle id the queue is currently downloading/installing, so
     /// stop/skip can cancel its DownloadManager task (dylib).
-    private var currentReinstallID: String?
+    private(set) var currentReinstallID: String?
 
     /// Reinstall records one at a time. LiveContainer ignores a new
     /// install request while one is already running, so each next
@@ -1003,7 +1003,10 @@ struct HistoryView: View {
                     Button {
                         reinstall(record, isBlacklisted: isBlacklisted)
                     } label: {
-                        Text(L10n.t("重装", "Reinstall"))
+                        Text(history.isReinstalling
+                             && history.currentReinstallID == record.bundleIdentifier
+                             ? L10n.t("取消", "Cancel")
+                             : L10n.t("重装", "Reinstall"))
                             .font(.subheadline).fontWeight(.semibold)
                             .foregroundStyle(Color.accentColor)
                             .padding(.horizontal, 16).padding(.vertical, 7)
@@ -1011,7 +1014,8 @@ struct HistoryView: View {
                                         in: Capsule())
                     }
                     .buttonStyle(.plain)
-                    .disabled(history.isReinstalling)
+                    .disabled(history.isReinstalling
+                              && history.currentReinstallID != record.bundleIdentifier)
                 }
             }
             .padding(14)
@@ -1026,6 +1030,12 @@ struct HistoryView: View {
     /// the scan that confirms the install can record it again.
     private func reinstall(_ record: HistoryAppRecord,
                            isBlacklisted: Bool) {
+        // Tapping the in-progress row cancels its download/queue.
+        if history.isReinstalling,
+           history.currentReinstallID == record.bundleIdentifier {
+            history.stopReinstall()
+            return
+        }
         if isBlacklisted { history.restoreApp(record) }
         history.startReinstall([record])
     }
