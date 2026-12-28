@@ -132,7 +132,7 @@ struct ContentView: View {
             .sheet(isPresented: $showingInstalledDiagnostics) {
                 InstalledDiagnosticsView()
             }
-            .sheet(item: $selectedEntry) { entry in
+            .navigationDestination(item: $selectedEntry) { entry in
                 AppDetailView(entry: entry)
             }
             .sheet(isPresented: $showingHistory) {

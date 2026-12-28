@@ -22,7 +22,6 @@ struct AppDetailView: View {
     @State private var expandedVersionNotes: Set<Int> = []
 
     var body: some View {
-        NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
@@ -98,9 +97,6 @@ struct AppDetailView: View {
                                              ? Color.yellow : Color.secondary)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) {
-                    Button(L10n.t("完成", "Done")) { dismiss() }
-                }
             }
             .fullScreenCover(item: $screenshotSelection) { selection in
                 ScreenshotViewer(urls: currentEntry.screenshotURLs,
@@ -129,7 +125,6 @@ struct AppDetailView: View {
             } message: {
                 Text(L10n.t("未能调起主 LiveContainer 安装。\n\n\(InstallLauncher.guidanceText)\n\n也可以复制下载链接后手动在主 LiveContainer 中安装。", "Couldn't start installation in the primary LiveContainer.\n\n\(InstallLauncher.guidanceText)\n\nYou can also copy the download link and install manually in the primary LiveContainer."))
             }
-        }
     }
 
     private var header: some View {

@@ -538,7 +538,7 @@ final class AppState: ObservableObject {
             expectedVersion: expectedVersion,
             expectedBuildVersion: expectedBuildVersion,
             exactVersionMatch: exactVersionMatch)
-        startPendingPolling(delays: [3, 3, 4, 5, 5, 10, 15, 15])
+        startPendingPolling(delays: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 5, 10, 15, 15])
     }
 
     /// Scene became active: always re-scan installed apps (returning from

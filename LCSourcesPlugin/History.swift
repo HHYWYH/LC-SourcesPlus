@@ -712,7 +712,7 @@ struct HistoryView: View {
                     Button(L10n.t("完成", "Done")) { dismiss() }
                 }
             }
-            .sheet(item: $selectedEntry) { entry in
+            .navigationDestination(item: $selectedEntry) { entry in
                 AppDetailView(entry: entry)
             }
             .sheet(item: $exportFile) { file in
