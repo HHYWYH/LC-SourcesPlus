@@ -132,8 +132,13 @@ struct ContentView: View {
             .sheet(isPresented: $showingInstalledDiagnostics) {
                 InstalledDiagnosticsView()
             }
-            .navigationDestination(item: $selectedEntry) { entry in
-                AppDetailView(entry: entry)
+            .navigationDestination(isPresented: Binding(
+                get: { selectedEntry != nil },
+                set: { if !$0 { selectedEntry = nil } }
+            )) {
+                if let entry = selectedEntry {
+                    AppDetailView(entry: entry)
+                }
             }
             .sheet(isPresented: $showingHistory) {
                 HistoryView()
