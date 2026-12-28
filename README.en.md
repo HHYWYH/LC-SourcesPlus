@@ -22,11 +22,18 @@
 
 > **2.0 is a standalone add-on**: built on the latest Add-on-capable LiveContainer (nightly), dylib only, no longer compatible with older LiveContainer versions, no IPA edition. It manages its own source list, independent of LiveContainer's native Sources page.
 
-<p align="center">
-  <img src="docs/screenshots/list.jpeg" width="240" alt="Sources+ list">
-  <img src="docs/screenshots/menu.jpeg" width="240" alt="Sources+ menu">
-  <img src="docs/screenshots/silent-install.jpeg" width="240" alt="Silent Install (Experimental)">
-</p>
+<table align="center">
+  <tr>
+    <td align="center"><img src="docs/screenshots/list.jpeg" width="220" alt="Sources+ list"></td>
+    <td align="center"><img src="docs/screenshots/menu.jpeg" width="220" alt="Sources+ menu"></td>
+    <td align="center"><img src="docs/screenshots/silent-install.jpeg" width="220" alt="Silent Install (Experimental)"></td>
+  </tr>
+  <tr>
+    <td align="center"><sub>App list: update hints and download progress</sub></td>
+    <td align="center"><sub>Menu: Manage Sources, History, Advanced</sub></td>
+    <td align="center"><sub>Advanced: Silent Install (Experimental)</sub></td>
+  </tr>
+</table>
 
 ## Install
 
