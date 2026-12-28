@@ -6,7 +6,6 @@ struct ContentView: View {
     @EnvironmentObject private var state: AppState
     @ObservedObject private var downloads = DownloadManager.shared
     @Environment(\.openURL) private var openURL
-    @State private var showingInstallGuide = false
     @State private var showingInstalledDiagnostics = false
     @State private var installFailureEntry: AppEntry?
     @State private var searchText = ""
@@ -184,11 +183,6 @@ struct ContentView: View {
             .sheet(isPresented: $showingAdvanced) {
                 AdvancedOptionsView()
             }
-            .alert(L10n.t("安装使用说明", "How to Install"), isPresented: $showingInstallGuide) {
-                Button(L10n.t("好", "OK"), role: .cancel) {}
-            } message: {
-                Text(InstallLauncher.guidanceText)
-            }
             .alert(selfUpdateAlertTitle, isPresented: Binding(
                 get: { state.selfUpdateAlert != nil },
                 set: { if !$0 { state.selfUpdateAlert = nil } }
@@ -332,11 +326,6 @@ struct ContentView: View {
                 showingInstalledDiagnostics = true
             } label: {
                 Label(L10n.t("已安装识别诊断", "Installed Detection Diagnostics"), systemImage: "stethoscope")
-            }
-            Button {
-                showingInstallGuide = true
-            } label: {
-                Label(L10n.t("安装使用说明", "How to Install"), systemImage: "arrow.up.forward.app")
             }
             Button {
                 showingAdvanced = true
