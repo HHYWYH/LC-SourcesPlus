@@ -448,6 +448,8 @@ final class HistoryStore: ObservableObject {
 
     @Published private(set) var isReinstalling = false
     @Published private(set) var reinstallStatus: String?
+    /// Overall queue progress 0...1 while reinstalling.
+    @Published private(set) var reinstallProgress: Double?
     /// True when the queue is paused on a timeout/failure and waiting
     /// for the user to choose skip / retry / stop.
     @Published private(set) var reinstallAwaitingDecision = false
@@ -466,10 +468,12 @@ final class HistoryStore: ObservableObject {
     func startReinstall(_ records: [HistoryAppRecord]) {
         guard !isReinstalling, !records.isEmpty else { return }
         isReinstalling = true
+        reinstallProgress = 0
         reinstallTask = Task { @MainActor [weak self] in
             guard let self else { return }
             await self.runReinstallQueue(records)
             self.isReinstalling = false
+            self.reinstallProgress = nil
             self.reinstallAwaitingDecision = false
             self.reinstallTask = nil
         }
@@ -489,6 +493,7 @@ final class HistoryStore: ObservableObject {
             }
             reinstallTask?.cancel()
             isReinstalling = false
+            reinstallProgress = nil
             reinstallStatus = nil
         }
     }
@@ -526,6 +531,7 @@ final class HistoryStore: ObservableObject {
                 launchFailed = false
                 reinstallAwaitingDecision = false
                 currentReinstallID = record.bundleIdentifier
+                reinstallProgress = Double(offset) / Double(records.count)
                 reinstallStatus = L10n.t(
                     "正在重装 \(record.name)（\(offset + 1)/\(records.count)）…",
                     "Reinstalling \(record.name) (\(offset + 1)/\(records.count))…")
@@ -563,6 +569,8 @@ final class HistoryStore: ObservableObject {
                     switch DownloadManager.shared.phase(
                         for: record.bundleIdentifier) {
                     case .downloading(let fraction):
+                        reinstallProgress =
+                            (Double(offset) + fraction) / Double(records.count)
                         reinstallStatus = fraction > 0
                             ? L10n.t(
                                 "正在下载 \(record.name) \(Int(fraction * 100))%（\(offset + 1)/\(records.count)）…",
@@ -808,6 +816,11 @@ struct HistoryView: View {
             if let status = history.reinstallStatus {
                 VStack(alignment: .leading, spacing: 8) {
                     Text(status).font(.subheadline)
+                    if history.isReinstalling, let progress = history.reinstallProgress {
+                        ProgressView(value: min(1, max(0, progress)))
+                            .progressViewStyle(.linear)
+                            .tint(.blue)
+                    }
                     if history.reinstallAwaitingDecision {
                         HStack {
                             Button(L10n.t("重试/继续等待", "Retry / Keep Waiting")) {
