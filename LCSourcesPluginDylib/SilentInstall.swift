@@ -57,17 +57,27 @@ final class SilentInstall {
         // older version row can never downgrade silently.
         guard AppState.shared.entries.contains(where: {
             $0.app.bundleIdentifier.lowercased() == bundleID.lowercased()
-                && $0.updateInfo != nil && $0.downloadURL == url
+                && $0.downloadURL == url
+                && ($0.updateInfo != nil || !$0.isInstalled)
         }) else { return }
         // Count every copy, visible and hidden.
         let copies = Self.allModels().filter {
             Self.bundleIdentifier(of: $0)?.lowercased() == bundleID.lowercased()
         }
-        guard copies.count == 1, let model = copies.first,
-              let path = Self.relativeBundlePath(of: model) else { return }
-        armed = Armed(bundleIdentifier: bundleID, expectedPath: path,
-                      model: model,
-                      deadline: Date().addingTimeInterval(300))
+        if copies.isEmpty {
+            // New install: no replace prompt; just return to
+            // Sources+ once the model appears.
+            armed = Armed(bundleIdentifier: bundleID, expectedPath: "",
+                          model: NSObject(),
+                          deadline: Date().addingTimeInterval(300),
+                          autoChosen: true)
+        } else {
+            guard copies.count == 1, let model = copies.first,
+                  let path = Self.relativeBundlePath(of: model) else { return }
+            armed = Armed(bundleIdentifier: bundleID, expectedPath: path,
+                          model: model,
+                          deadline: Date().addingTimeInterval(300))
+        }
         selectTab("apps")
         startPolling()
     }
@@ -134,8 +144,16 @@ final class SilentInstall {
             return
         }
         guard current.autoChosen else { return }
-        let replacement = Self.allModels().first {
-            Self.relativeBundlePath(of: $0) == current.expectedPath
+        let replacement: AnyObject?
+        if current.expectedPath.isEmpty {
+            replacement = Self.allModels().first {
+                Self.bundleIdentifier(of: $0)?.lowercased()
+                    == current.bundleIdentifier.lowercased()
+            }
+        } else {
+            replacement = Self.allModels().first {
+                Self.relativeBundlePath(of: $0) == current.expectedPath
+            }
         }
         if let replacement, replacement !== current.model {
             let shouldReturn = !current.userSwitchedTab
