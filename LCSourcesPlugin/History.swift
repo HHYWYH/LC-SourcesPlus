@@ -1066,7 +1066,7 @@ struct HistoryView: View {
 
     private func exportBackup() {
         let url = FileManager.default.temporaryDirectory
-            .appendingPathComponent("source-browser-backup.json")
+            .appendingPathComponent("sources-plus-backup.json")
         do {
             try history.exportData().write(to: url, options: [.atomic])
             exportFile = ExportFile(url: url)
