@@ -270,7 +270,7 @@ final class SilentInstall {
             arcCenter: CGPoint(x: 26, y: 26), radius: 21,
             startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
         ring.fillColor = UIColor.clear.cgColor
-        ring.strokeColor = UIColor(red: 0.04, green: 0.36, blue: 1, alpha: 1).cgColor
+        ring.strokeColor = UIColor(red: 0.145, green: 0.569, blue: 1, alpha: 1).cgColor
         ring.lineWidth = 3
         ring.lineCap = .round
         ring.lineDashPattern = [3, 5]
