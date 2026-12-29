@@ -22,6 +22,9 @@ final class SilentInstall {
 
     private var armed: Armed?
     private var coverWindow: UIWindow?
+    private weak var coverStack: UIStackView?
+    private weak var coverSpinner: UIActivityIndicatorView?
+    private weak var coverStatus: UILabel?
     private var pollTimer: Timer?
     private var hookInstalled = false
 
@@ -164,9 +167,9 @@ final class SilentInstall {
         if let replacement, replacement !== current.model {
             let shouldReturn = !current.userSwitchedTab
             armed = nil
-            hideCover()
             stopPolling()
             if shouldReturn { selectTab("sourcesplus") }
+            finishCover()
             Task {
                 await AppState.shared.load()
                 // Give LC a moment to leave its installing state.
@@ -265,6 +268,9 @@ final class SilentInstall {
             card.centerYAnchor.constraint(equalTo: vc.view.centerYAnchor),
             card.widthAnchor.constraint(greaterThanOrEqualToConstant: 200),
         ])
+        coverStack = stack
+        coverSpinner = spinner
+        coverStatus = status
         window.rootViewController = vc
         window.alpha = 0
         window.isHidden = false
@@ -275,6 +281,90 @@ final class SilentInstall {
     private func hideCover() {
         coverWindow?.isHidden = true
         coverWindow = nil
+        coverStack = nil
+        coverSpinner = nil
+        coverStatus = nil
+    }
+
+    /// Success: spinner becomes a green check (circle + tick drawn in,
+    /// like Apple Pay), holds briefly, then the cover fades out. The tab
+    /// switch back already happened underneath, so no jump is visible.
+    private func finishCover() {
+        guard let window = coverWindow else { return }
+        coverWindow = nil
+        let stack = coverStack
+        let spinner = coverSpinner
+        let status = coverStatus
+        coverStack = nil
+        coverSpinner = nil
+        coverStatus = nil
+        status?.text = L10n.t("安装完成", "Installed")
+        if let stack, let spinner {
+            let check = UIView()
+            check.translatesAutoresizingMaskIntoConstraints = false
+            NSLayoutConstraint.activate([
+                check.widthAnchor.constraint(equalToConstant: 44),
+                check.heightAnchor.constraint(equalToConstant: 44),
+            ])
+            let circle = CAShapeLayer()
+            circle.path = UIBezierPath(
+                arcCenter: CGPoint(x: 22, y: 22), radius: 20,
+                startAngle: -.pi / 2, endAngle: .pi * 1.5,
+                clockwise: true).cgPath
+            circle.fillColor = UIColor.clear.cgColor
+            circle.strokeColor = UIColor.systemGreen.cgColor
+            circle.lineWidth = 3
+            circle.lineCap = .round
+            circle.strokeEnd = 0
+            let tick = CAShapeLayer()
+            let tickPath = UIBezierPath()
+            tickPath.move(to: CGPoint(x: 13, y: 22.5))
+            tickPath.addLine(to: CGPoint(x: 19.5, y: 29))
+            tickPath.addLine(to: CGPoint(x: 31, y: 15.5))
+            tick.path = tickPath.cgPath
+            tick.fillColor = UIColor.clear.cgColor
+            tick.strokeColor = UIColor.systemGreen.cgColor
+            tick.lineWidth = 3.5
+            tick.lineCap = .round
+            tick.lineJoin = .round
+            tick.strokeEnd = 0
+            check.layer.addSublayer(circle)
+            check.layer.addSublayer(tick)
+            spinner.stopAnimating()
+            stack.removeArrangedSubview(spinner)
+            spinner.removeFromSuperview()
+            stack.addArrangedSubview(check)
+            let draw = CABasicAnimation(keyPath: "strokeEnd")
+            draw.fromValue = 0
+            draw.toValue = 1
+            draw.duration = 0.35
+            draw.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            draw.fillMode = .forwards
+            draw.isRemovedOnCompletion = false
+            circle.add(draw, forKey: "draw")
+            let tickDraw = CABasicAnimation(keyPath: "strokeEnd")
+            tickDraw.fromValue = 0
+            tickDraw.toValue = 1
+            tickDraw.duration = 0.25
+            tickDraw.beginTime = CACurrentMediaTime() + 0.2
+            tickDraw.timingFunction = CAMediaTimingFunction(name: .easeOut)
+            tickDraw.fillMode = .both
+            tickDraw.isRemovedOnCompletion = false
+            tick.add(tickDraw, forKey: "draw")
+            check.transform = CGAffineTransform(scaleX: 0.6, y: 0.6)
+            UIView.animate(withDuration: 0.45, delay: 0,
+                           usingSpringWithDamping: 0.55,
+                           initialSpringVelocity: 0.8) {
+                check.transform = .identity
+            }
+        }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+            UIView.animate(withDuration: 0.25, animations: {
+                window.alpha = 0
+            }, completion: { _ in
+                window.isHidden = true
+            })
+        }
     }
 
     // MARK: Host runtime access
