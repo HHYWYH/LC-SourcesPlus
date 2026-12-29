@@ -354,7 +354,9 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("Sources+ v2.0.0 (70) · @HHYWYH")
+            Text("v2.0.0 (71)")
+                .font(.footnote)
+                .frame(maxWidth: .infinity, alignment: .center)
         } label: {
             Image(systemName: "plus.circle")
         }
@@ -720,6 +722,7 @@ struct DownloadProgressRing: View {
 
 struct AppCard: View, Equatable {
     let entry: AppEntry
+    var showNewBadge = true
     var downloadPhase: DownloadManager.Phase?
     var onOpen: () -> Void
     var onInstall: () -> Void
@@ -745,7 +748,7 @@ struct AppCard: View, Equatable {
                                 .font(.caption)
                                 .foregroundStyle(.yellow)
                         }
-                        if entry.showsNewBadge {
+                        if showNewBadge && entry.showsNewBadge {
                             Text(L10n.t("新", "New"))
                                 .font(.caption2)
                                 .fontWeight(.bold)

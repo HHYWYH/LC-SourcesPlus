@@ -1000,7 +1000,7 @@ struct HistoryView: View {
         if let entry = entryByID[record.id]
             ?? BundleIDAliases.source(forActual: record.id)
                 .flatMap({ entryByID[BundleID.normalized($0)] }) {
-            AppCard(entry: entry,
+            AppCard(entry: entry, showNewBadge: false,
                     downloadPhase: downloads.phase(for: record.id),
                     onOpen: {},
                     onInstall: { reinstall(record, isBlacklisted: isBlacklisted) })
