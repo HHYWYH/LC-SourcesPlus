@@ -437,12 +437,12 @@ struct ContentView: View {
     private var filterBar: some View {
         HStack(spacing: 12) {
             Menu {
-                Button(L10n.t("全部源", "All Sources")) { selectedSource = nil }
+                Button(L10n.t("全部源", "Sources")) { selectedSource = nil }
                 ForEach(state.sourceNames, id: \.self) { name in
                     Button(name) { selectedSource = name }
                 }
             } label: {
-                Label(selectedSource ?? L10n.t("全部源", "All Sources"), systemImage: "line.3.horizontal.decrease.circle")
+                Label(selectedSource ?? L10n.t("全部源", "Sources"), systemImage: "line.3.horizontal.decrease.circle")
                     .lineLimit(1)
             }
             Menu {
