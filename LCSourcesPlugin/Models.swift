@@ -618,7 +618,7 @@ enum EntrySortOrder: String, CaseIterable, Sendable {
 
     var title: String {
         switch self {
-        case .recentlyUpdated: return L10n.t("最近更新", "Recently Updated")
+        case .recentlyUpdated: return L10n.t("最近更新", "Recent")
         case .name: return L10n.t("名称", "Name")
         case .size: return L10n.t("大小", "Size")
         }
