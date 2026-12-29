@@ -279,7 +279,7 @@ final class SilentInstall {
         ring.strokeColor = UIColor(red: 0.145, green: 0.569, blue: 1, alpha: 1).cgColor
         ring.lineWidth = 3
         ring.lineCap = .round
-        ring.lineDashPattern = [3, 5]
+        ring.lineDashPattern = [5, 5.15]
         ringView.layer.addSublayer(ring)
         // Inner gradient arc orbiting clockwise inside the dashed ring.
         let arcBox = CALayer()
@@ -296,11 +296,11 @@ final class SilentInstall {
         let gradient = CAGradientLayer()
         gradient.frame = arcBox.bounds
         gradient.colors = [
-            UIColor.systemCyan.withAlphaComponent(0).cgColor,
-            UIColor.systemBlue.cgColor,
+            UIColor(red: 0.145, green: 0.569, blue: 1, alpha: 1).cgColor,
+            UIColor(red: 0.145, green: 0.569, blue: 1, alpha: 0).cgColor,
         ]
-        gradient.startPoint = CGPoint(x: 0, y: 0)
-        gradient.endPoint = CGPoint(x: 1, y: 1)
+        gradient.startPoint = CGPoint(x: 0.77, y: 0.5)
+        gradient.endPoint = CGPoint(x: 0.5, y: 0.23)
         gradient.mask = arcMask
         arcBox.addSublayer(gradient)
         ringView.layer.addSublayer(arcBox)

@@ -271,7 +271,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (75)")
+            Text("v2.0.0 (76)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -447,7 +447,7 @@ struct ContentView: View {
                 .foregroundStyle(isSelected ? Color.white : Color.primary)
                 .padding(.horizontal, 14)
                 .padding(.vertical, 7)
-                .background(isSelected ? Color.accentColor
+                .background(isSelected ? Color(red: 0.145, green: 0.569, blue: 1)
                                        : Color.secondary.opacity(0.12),
                             in: Capsule())
         }
@@ -585,7 +585,7 @@ struct ContentView: View {
 /// sitting at 0%.
 struct DownloadProgressRing: View {
     let fraction: Double
-    var color: Color = .accentColor
+    var color: Color = Color(red: 0.145, green: 0.569, blue: 1)
     var size: CGFloat = 32
     @State private var spinAngle = 0.0
 
@@ -736,7 +736,7 @@ struct AppCard: View, Equatable {
     }
 
     private var tintColor: Color {
-        entry.updateInfo != nil ? .orange : .accentColor
+        entry.updateInfo != nil ? .orange : Color(red: 0.145, green: 0.569, blue: 1)
     }
 
     private var metaLine: some View {
@@ -744,7 +744,7 @@ struct AppCard: View, Equatable {
             if let category = entry.categoryName {
                 Text(category)
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
                 Text("· " + entry.metaText)
                     .foregroundStyle(.secondary)
             } else {
@@ -800,17 +800,17 @@ struct AppCard: View, Equatable {
     }
 
     private var installButtonBackground: Color {
-        if downloadPhase != nil { return Color.accentColor.opacity(0.14) }
+        if downloadPhase != nil { return Color(red: 0.145, green: 0.569, blue: 1).opacity(0.14) }
         if entry.updateInfo != nil { return Color.orange.opacity(0.18) }
         if entry.isInstalled { return Color.secondary.opacity(0.12) }
-        return Color.accentColor.opacity(0.14)
+        return Color(red: 0.145, green: 0.569, blue: 1).opacity(0.14)
     }
 
     private var installButtonForeground: Color {
-        if downloadPhase != nil { return .accentColor }
+        if downloadPhase != nil { return Color(red: 0.145, green: 0.569, blue: 1) }
         if entry.updateInfo != nil { return .orange }
         if entry.isInstalled { return .secondary }
-        return .accentColor
+        return Color(red: 0.145, green: 0.569, blue: 1)
     }
 }
 

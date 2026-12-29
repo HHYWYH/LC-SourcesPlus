@@ -134,7 +134,7 @@ struct AppDetailView: View {
                 Text(currentEntry.app.developerName ?? currentEntry.sourceName)
                     .font(.subheadline)
                     .fontWeight(.semibold)
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
                     .lineLimit(1)
                 Text(currentEntry.app.name)
                     .font(.largeTitle)
@@ -186,12 +186,12 @@ struct AppDetailView: View {
                     Text(chip.text)
                         .font(.subheadline)
                         .fontWeight(chip.isAccent ? .semibold : .medium)
-                        .foregroundStyle(chip.isAccent ? Color.accentColor
+                        .foregroundStyle(chip.isAccent ? Color(red: 0.145, green: 0.569, blue: 1)
                                                        : Color.primary.opacity(0.75))
                         .padding(.horizontal, 14)
                         .padding(.vertical, 8)
                         .background(chip.isAccent
-                                        ? Color.accentColor.opacity(0.12)
+                                        ? Color(red: 0.145, green: 0.569, blue: 1).opacity(0.12)
                                         : Color.secondary.opacity(0.12),
                                     in: Capsule())
                 }
@@ -224,7 +224,7 @@ struct AppDetailView: View {
                         .padding(.vertical, 10)
                         .background(currentEntry.downloadURL == nil
                                         ? Color.secondary.opacity(0.4)
-                                        : Color.accentColor,
+                                        : Color(red: 0.145, green: 0.569, blue: 1),
                                     in: RoundedRectangle(cornerRadius: 14))
                 }
                 .buttonStyle(.plain)
@@ -267,10 +267,10 @@ struct AppDetailView: View {
                 }
                 .font(.subheadline)
                 .fontWeight(.semibold)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
                 .frame(maxWidth: .infinity)
                 .padding(.vertical, 13)
-                .background(Color.accentColor.opacity(0.12),
+                .background(Color(red: 0.145, green: 0.569, blue: 1).opacity(0.12),
                             in: RoundedRectangle(cornerRadius: 14))
             }
             .buttonStyle(.plain)
@@ -449,7 +449,7 @@ struct AppDetailView: View {
                                     .font(.caption2).fontWeight(.bold)
                                     .foregroundStyle(.white)
                                     .padding(.horizontal, 6).padding(.vertical, 2)
-                                    .background(Color.accentColor, in: Capsule())
+                                    .background(Color(red: 0.145, green: 0.569, blue: 1), in: Capsule())
                             }
                             if isInstalledVersion(version) {
                                 Text(L10n.t("已安装", "Installed"))
@@ -489,7 +489,7 @@ struct AppDetailView: View {
                                 .fontWeight(.semibold)
                         }
                         .buttonStyle(.plain)
-                        .foregroundStyle(Color.accentColor)
+                        .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
                         if expandedVersionNotes.contains(index) {
                             ReleaseNotesText(
                                 text: notes,
@@ -609,7 +609,7 @@ private struct ReleaseNotesText: View {
                 .font(.subheadline)
                 .fontWeight(.semibold)
                 .buttonStyle(.plain)
-                .foregroundStyle(Color.accentColor)
+                .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
             }
         }
         .padding(14)

@@ -809,7 +809,7 @@ struct HistoryView: View {
                 Label(L10n.t("一键逐个重装未安装（\(missingApps.count)）",
                              "Reinstall Missing One by One (\(missingApps.count))"),
                       systemImage: "arrow.down.app")
-                    .foregroundStyle(Color.accentColor)
+                    .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
             }
             .disabled(missingApps.isEmpty || history.isReinstalling)
             if let status = history.reinstallStatus {
@@ -818,7 +818,7 @@ struct HistoryView: View {
                     if history.isReinstalling, let progress = history.reinstallProgress {
                         ProgressView(value: min(1, max(0, progress)))
                             .progressViewStyle(.linear)
-                            .tint(.blue)
+                            .tint(Color(red: 0.145, green: 0.569, blue: 1))
                     }
                     if history.reinstallAwaitingDecision {
                         HStack {
@@ -979,7 +979,7 @@ struct HistoryView: View {
                                 Label(L10n.t("取消黑名单", "Restore"),
                                       systemImage: "arrow.uturn.backward")
                             }
-                            .tint(Color.accentColor)
+                            .tint(Color(red: 0.145, green: 0.569, blue: 1))
                         }
                 }
             }
@@ -1022,9 +1022,9 @@ struct HistoryView: View {
                              ? L10n.t("取消", "Cancel")
                              : L10n.t("重装", "Reinstall"))
                             .font(.subheadline).fontWeight(.semibold)
-                            .foregroundStyle(Color.accentColor)
+                            .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
                             .padding(.horizontal, 16).padding(.vertical, 7)
-                            .background(Color.accentColor.opacity(0.14),
+                            .background(Color(red: 0.145, green: 0.569, blue: 1).opacity(0.14),
                                         in: Capsule())
                     }
                     .buttonStyle(.plain)
