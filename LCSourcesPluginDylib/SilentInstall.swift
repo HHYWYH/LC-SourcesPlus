@@ -178,6 +178,10 @@ final class SilentInstall {
             }
         }
         if let replacement, replacement !== current.model {
+            if let actual = Self.bundleIdentifier(of: replacement) {
+                BundleIDAliases.learn(
+                    source: current.bundleIdentifier, actual: actual)
+            }
             let shouldReturn = !current.userSwitchedTab
             armed = nil
             stopPolling()

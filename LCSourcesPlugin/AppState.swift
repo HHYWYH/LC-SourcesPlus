@@ -218,6 +218,20 @@ final class AppState: ObservableObject {
                 newEntries.append(entry)
             }
         }
+        // Learn aliases for unmatched entries whose name and latest
+        // version exactly match an installed app (wrong source ID).
+        for i in newEntries.indices where newEntries[i].installed == nil {
+            guard let latest = newEntries[i].latestVersion?.version,
+                  let found = installedApps.first(where: {
+                      $0.name.caseInsensitiveCompare(
+                          newEntries[i].app.name) == .orderedSame
+                          && $0.version == latest
+                  }) else { continue }
+            BundleIDAliases.learn(
+                source: newEntries[i].app.bundleIdentifier,
+                actual: found.bundleIdentifier)
+            newEntries[i].installed = found
+        }
         return BuiltList(entries: newEntries, sourceNames: names,
                          errors: slotErrors.compactMap { $0 })
     }

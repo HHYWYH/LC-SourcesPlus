@@ -251,6 +251,9 @@ final class HistoryStore: ObservableObject {
                 .first
                 // Source metadata may carry a wrong bundle ID; fall
                 // back to an exact name match for icon/download data.
+                ?? BundleIDAliases.source(
+                    forActual: installed.bundleIdentifier)
+                    .flatMap { entryByID[BundleID.normalized($0)] }
                 ?? entries.first {
                     $0.app.name.caseInsensitiveCompare(installed.name)
                         == .orderedSame

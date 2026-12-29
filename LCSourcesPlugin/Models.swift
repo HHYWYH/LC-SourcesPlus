@@ -235,6 +235,32 @@ enum BundleID {
     }
 }
 
+/// Learned source-ID -> actual-ID aliases for apps whose source
+/// metadata carries a wrong bundle ID (e.g. MoviePilot). Learned at
+/// install completion and by exact name+version match; stored locally.
+enum BundleIDAliases {
+    private static let key = "BundleIDAliases"
+    static func load() -> [String: String] {
+        AppDefaults.store.dictionary(forKey: key) as? [String: String] ?? [:]
+    }
+    static func actual(forSource source: String) -> String? {
+        load()[BundleID.normalized(source)]
+    }
+    static func source(forActual actual: String) -> String? {
+        let target = BundleID.normalized(actual)
+        return load().first { BundleID.normalized($0.value) == target }?.key
+    }
+    static func learn(source: String, actual: String) {
+        let s = BundleID.normalized(source)
+        let a = BundleID.normalized(actual)
+        guard !s.isEmpty, !a.isEmpty, s != a else { return }
+        var map = load()
+        guard map[s] != a else { return }
+        map[s] = a
+        AppDefaults.store.set(map, forKey: key)
+    }
+}
+
 enum InstalledAppMatching {
     /// Normalized identifier (primary + aliases) -> newest installed copy.
     static func index(_ apps: [InstalledApp]) -> [String: InstalledApp] {
@@ -260,7 +286,15 @@ enum InstalledAppMatching {
 
     static func match(sourceBundleIdentifier: String,
                       in index: [String: InstalledApp]) -> InstalledApp? {
-        index[BundleID.normalized(sourceBundleIdentifier)]
+        if let direct = index[BundleID.normalized(sourceBundleIdentifier)] {
+            return direct
+        }
+        // Learned alias: source metadata carried a wrong bundle ID.
+        if let actual = BundleIDAliases.actual(
+            forSource: sourceBundleIdentifier) {
+            return index[BundleID.normalized(actual)]
+        }
+        return nil
     }
 }
 
