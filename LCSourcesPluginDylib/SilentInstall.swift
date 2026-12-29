@@ -18,6 +18,7 @@ final class SilentInstall {
         let deadline: Date
         var autoChosen = false
         var userSwitchedTab = false
+        var modelCountAtArm = 0
     }
 
     private var armed: Armed?
@@ -46,6 +47,9 @@ final class SilentInstall {
     }
 
     private func disarm() {
+        if let armed {
+            DownloadManager.shared.clearReady(armed.bundleIdentifier)
+        }
         armed = nil
         hideCover()
         stopPolling()
@@ -81,7 +85,7 @@ final class SilentInstall {
             // Sources+ once the model appears.
             armed = Armed(bundleIdentifier: bundleID, expectedPath: "",
                           model: NSObject(),
-                          deadline: Date().addingTimeInterval(300),
+                          deadline: Date().addingTimeInterval(90),
                           autoChosen: true)
         } else {
             guard copies.count == 1, let model = copies.first,
@@ -89,8 +93,9 @@ final class SilentInstall {
             else { hideCover(); return }
             armed = Armed(bundleIdentifier: bundleID, expectedPath: path,
                           model: model,
-                          deadline: Date().addingTimeInterval(300))
+                          deadline: Date().addingTimeInterval(90))
         }
+        armed?.modelCountAtArm = Self.allModels().count
         selectTab("apps")
         startPolling()
     }
@@ -159,10 +164,14 @@ final class SilentInstall {
         guard current.autoChosen else { return }
         let replacement: AnyObject?
         if current.expectedPath.isEmpty {
-            replacement = Self.allModels().first {
+            // Source metadata can carry a wrong bundle ID; any newly
+            // appearing app also counts as completion.
+            let models = Self.allModels()
+            replacement = models.first {
                 Self.bundleIdentifier(of: $0)?.lowercased()
                     == current.bundleIdentifier.lowercased()
-            }
+            } ?? (models.count > current.modelCountAtArm
+                  ? models.last : nil)
         } else {
             replacement = Self.allModels().first {
                 Self.relativeBundlePath(of: $0) == current.expectedPath
@@ -261,7 +270,7 @@ final class SilentInstall {
             arcCenter: CGPoint(x: 26, y: 26), radius: 21,
             startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
         ring.fillColor = UIColor.clear.cgColor
-        ring.strokeColor = UIColor.systemBlue.withAlphaComponent(0.3).cgColor
+        ring.strokeColor = UIColor(red: 0.04, green: 0.36, blue: 1, alpha: 1).cgColor
         ring.lineWidth = 3
         ring.lineCap = .round
         ring.lineDashPattern = [3, 5]

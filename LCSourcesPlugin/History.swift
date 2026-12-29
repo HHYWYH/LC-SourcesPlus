@@ -249,6 +249,12 @@ final class HistoryStore: ObservableObject {
                 .lazy
                 .compactMap { entryByID[BundleID.normalized($0)] }
                 .first
+                // Source metadata may carry a wrong bundle ID; fall
+                // back to an exact name match for icon/download data.
+                ?? entries.first {
+                    $0.app.name.caseInsensitiveCompare(installed.name)
+                        == .orderedSame
+                }
             var record = HistoryAppRecord(
                 bundleIdentifier: installed.bundleIdentifier,
                 name: entry?.app.name ?? installed.name,
