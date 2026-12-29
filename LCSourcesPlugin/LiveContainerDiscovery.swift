@@ -1,20 +1,17 @@
+/// Reads what LiveContainer already knows, from the host process:
+/// - Added source URLs live in the host's UserDefaults under
+///   `LCAltStoreSourceURLs` (read once to seed the managed list).
+/// - Installed guest apps live in Documents/Applications and the
+///   app-group LiveContainer/Applications (file-scan fallback when
+///   the official add-on channel is unavailable).
 import Foundation
 import ObjectiveC
 
-/// Reads what LiveContainer already knows, from inside a guest app:
-/// - `LC_HOME_PATH` env var points at LiveContainer's original HOME.
-/// - Added source URLs live in the host's UserDefaults under
-///   `LCAltStoreSourceURLs`, i.e. in `$LC_HOME_PATH/Library/Preferences/*.plist`.
-/// - Installed guest apps live in `$LC_HOME_PATH/Documents/Applications/*.app`.
 enum LiveContainerDiscovery {
     static let sourceURLsKey = "LCAltStoreSourceURLs"
-    static let manualSourceURLsKey = "ManualSourceURLs"
     static let managedSourceURLsKey = "ManagedSourceURLs"
     static let managedSourcesSeededKey = "ManagedSourcesSeeded"
     static let disabledSourceURLsKey = "DisabledSourceURLs"
-    static let folderBookmarkKey = "LiveContainerFolderBookmark"
-    static let cachedSourceURLsKey = "CachedSourceURLs"
-    static let cachedInstalledAppsKey = "CachedInstalledApps"
     static let appGroupIDs = ["group.com.kdt.livecontainer",
                               "group.com.SideStore.SideStore"]
 
@@ -27,25 +24,15 @@ enum LiveContainerDiscovery {
     struct Result: Sendable {
         var homePath: String?
         var sourceURLs: [URL] = []
-        /// True when `sourceURLs` came from the cross-instance cache rather
-        /// than this instance's preferences (e.g. running in LC2, whose own
-        /// preferences do not contain the primary's source list).
-        var sourceURLsFromCache = false
         var installedApps: [InstalledApp] = []
-        /// True when part of `installedApps` came from the cross-instance
-        /// cache (e.g. LC2 cannot see the primary's private apps).
-        var installedAppsFromCache = false
         var installedFromOfficialAPI = false
         /// How many installed apps were found by live scanning this run.
         var scannedInstalledCount = 0
-        /// How many extra installed apps the cache contributed.
-        var cachedInstalledCount = 0
         /// Real app-group container path resolved via LCSharedUtils, if any.
         var appGroupPath: String?
         /// Every directory scanned for installed apps, with hit counts,
         /// for the diagnostics sheet.
         var scanLocations: [ScanLocation] = []
-        var usedManualFolder = false
     }
 
     /// Official add-on channel (LC nightly 2026-12-27+):
@@ -143,27 +130,11 @@ enum LiveContainerDiscovery {
             }
         }
 
-        // nil = key not found (unreadable); [] = user has no sources.
-        var preferences: [URL]?
-        var localApplicationsDirExists = false
-        #if LCS_DYLIB
-        // dylib edition runs in the LiveContainer host process, so the
-        // source list is in OUR standard defaults: read it directly
-        // instead of scanning preference plists on disk.
-        preferences = hostSourceURLs()
-        result.sourceURLs = preferences ?? []
-        #endif
+        result.sourceURLs = hostSourceURLs() ?? []
         if let homePath {
             let home = URL(fileURLWithPath: homePath, isDirectory: true)
-            if preferences == nil {
-                preferences = sourceURLs(inPreferencesOf: home)
-            }
-            result.sourceURLs = preferences ?? []
-            let applicationsDir = home.appendingPathComponent(
-                "Documents/Applications", isDirectory: true)
-            localApplicationsDirExists = FileManager.default
-                .fileExists(atPath: applicationsDir.path)
-            scan(applicationsDir)
+            scan(home.appendingPathComponent(
+                "Documents/Applications", isDirectory: true))
         }
         // Shared apps live in the REAL app group at
         // LiveContainer/Applications. Resolve that path from LC itself;
@@ -187,57 +158,8 @@ enum LiveContainerDiscovery {
             }
         }
 
-        // Fallback / supplement: a folder the user picked manually.
-        if let folder = resolveBookmarkedFolder() {
-            let accessing = folder.startAccessingSecurityScopedResource()
-            defer { if accessing { folder.stopAccessingSecurityScopedResource() } }
-            result.usedManualFolder = true
-            if let appsDir = applicationsDirectory(under: folder) {
-                scan(appsDir)
-            }
-            if preferences == nil {
-                // The picked folder may be LC's Documents or its HOME.
-                for candidate in [folder, folder.deletingLastPathComponent()] {
-                    if let urls = sourceURLs(inPreferencesOf: candidate),
-                       !urls.isEmpty { result.sourceURLs = urls; break }
-                }
-            }
-        }
-
-        // The source list lives in the PRIMARY instance's standard
-        // UserDefaults, which a secondary instance (LC2/LC3) cannot see:
-        // its own preferences are empty. So whenever we do read sources
-        // from preferences, cache them where every instance can reach
-        // them, and fall back to that cache when preferences yield none.
-        if preferences != nil || !result.sourceURLs.isEmpty {
-            cacheSourceURLs(result.sourceURLs)
-        } else {
-            let cached = cachedSourceURLs()
-            if !cached.isEmpty {
-                result.sourceURLs = cached
-                result.sourceURLsFromCache = true
-            }
-        }
-
-        // Installed apps have the same cross-instance problem: private
-        // apps live in the primary's Documents/Applications, invisible
-        // from LC2. Reading sources from this instance's preferences is
-        // our signal that this IS the primary, so only then do we
-        // overwrite the shared installed-app cache with the live scan
-        // (which also stops uninstalled apps lingering in the cache).
-        // Otherwise merge the cache in, preferring live-scanned copies.
         result.scannedInstalledCount = scanned.count
-        let isPrimaryInstance = preferences?.isEmpty == false
-        if isPrimaryInstance && localApplicationsDirExists {
-            cacheInstalledApps(scanned)
-            result.installedApps = scanned
-        } else {
-            let merged = mergeInstalledApps(scanned: scanned,
-                                            cached: cachedInstalledApps())
-            result.installedApps = merged.apps
-            result.cachedInstalledCount = merged.cacheContribution
-            result.installedAppsFromCache = merged.cacheContribution > 0
-        }
+        result.installedApps = scanned
         result.installedApps.sort {
             $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending
         }
@@ -246,34 +168,11 @@ enum LiveContainerDiscovery {
 
     // MARK: Sources
 
-    #if LCS_DYLIB
-    /// Source URLs straight from the host's standard defaults
-    /// (dylib edition only; in a guest app these belong to the guest).
+    /// Source URLs straight from the host's standard defaults.
     static func hostSourceURLs() -> [URL]? {
         UserDefaults.standard.stringArray(forKey: sourceURLsKey)?
             .compactMap(parseSourceURLString)
     }
-    #endif
-
-    /// Scans `Library/Preferences/*.plist` for one containing LCAltStoreSourceURLs.
-    static func sourceURLs(inPreferencesOf home: URL) -> [URL]? {
-        let prefsDir = home.appendingPathComponent("Library/Preferences", isDirectory: true)
-        guard let files = try? FileManager.default.contentsOfDirectory(
-            at: prefsDir, includingPropertiesForKeys: nil) else { return nil }
-        var foundKey = false
-        for file in files where file.pathExtension.lowercased() == "plist" {
-            guard let data = try? Data(contentsOf: file),
-                  let object = try? PropertyListSerialization.propertyList(
-                    from: data, options: [], format: nil),
-                  let dict = object as? [String: Any],
-                  let strings = dict[sourceURLsKey] as? [String] else { continue }
-            let urls = strings.compactMap(parseSourceURLString)
-            if !urls.isEmpty { return urls }
-            foundKey = true
-        }
-        return foundKey ? [] : nil
-    }
-
     /// The plugin's own source list (2.0+: self-managed, no sync
     /// with LiveContainer's native list).
     static var managedSourceURLs: [URL] {
@@ -292,18 +191,6 @@ enum LiveContainerDiscovery {
         set { AppDefaults.store.set(Array(newValue), forKey: disabledSourceURLsKey) }
     }
 
-    static var manualSourceURLs: [URL] {
-        get {
-            (AppDefaults.store.stringArray(forKey: manualSourceURLsKey) ?? [])
-                .compactMap(URL.init(string:))
-        }
-        set {
-            AppDefaults.store.set(newValue.map(\.absoluteString), forKey: manualSourceURLsKey)
-        }
-    }
-
-    // MARK: Source-list cache (shared across LC instances)
-
     /// Sources may be remote URLs or local files added by path.
     static func parseSourceURLString(_ raw: String) -> URL? {
         let value = raw.trimmingCharacters(in: .whitespaces)
@@ -313,146 +200,7 @@ enum LiveContainerDiscovery {
         return url
     }
 
-    static func encodeCachedSourceURLs(_ urls: [URL]) -> Data? {
-        try? JSONEncoder().encode(urls.map(\.absoluteString))
-    }
-
-    static func decodeCachedSourceURLs(_ data: Data) -> [URL] {
-        guard let strings = try? JSONDecoder().decode([String].self, from: data) else {
-            return []
-        }
-        return strings.compactMap(parseSourceURLString)
-    }
-
-    /// Cache file locations, best first: the real app-group path (shared
-    /// by every LC instance), then the hardcoded-group locations used by
-    /// older versions (kept for reading and as a write fallback).
-    private static func cacheFileURLs(_ filename: String) -> [URL] {
-        var urls: [URL] = []
-        var seen = Set<String>()
-        func append(_ base: URL?) {
-            guard let base else { return }
-            let file = base.appendingPathComponent(
-                "LiveContainer/SourceBrowser/\(filename)", isDirectory: false)
-            if seen.insert(file.path).inserted { urls.append(file) }
-        }
-        append(realAppGroupPath())
-        for groupID in appGroupIDs {
-            append(FileManager.default
-                .containerURL(forSecurityApplicationGroupIdentifier: groupID))
-        }
-        return urls
-    }
-
-    /// Persists the source list to UserDefaults and to a JSON file in each
-    /// resolvable app group, so a launch from LC2/LC3 (which cannot read
-    /// the primary's preferences) can still show the added sources.
-    /// Failures are ignored: the cache is best-effort.
-    static func cacheSourceURLs(_ urls: [URL]) {
-        AppDefaults.store.set(urls.map(\.absoluteString),
-                                  forKey: cachedSourceURLsKey)
-        guard let data = encodeCachedSourceURLs(urls) else { return }
-        for file in cacheFileURLs("sources.json") {
-            try? FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true)
-            try? data.write(to: file, options: [.atomic])
-        }
-    }
-
-    /// App-group cache file first (shared across instances), then the
-    /// UserDefaults copy.
-    static func cachedSourceURLs() -> [URL] {
-        for file in cacheFileURLs("sources.json") {
-            guard let data = try? Data(contentsOf: file) else { continue }
-            if (try? JSONDecoder().decode([String].self, from: data)) != nil {
-                return decodeCachedSourceURLs(data)
-            }
-        }
-        return (AppDefaults.store.stringArray(forKey: cachedSourceURLsKey) ?? [])
-            .compactMap(parseSourceURLString)
-    }
-
-    // MARK: Installed-app cache (shared across LC instances)
-
-    static func encodeCachedInstalledApps(_ apps: [InstalledApp]) -> Data? {
-        try? JSONEncoder().encode(apps)
-    }
-
-    static func decodeCachedInstalledApps(_ data: Data) -> [InstalledApp] {
-        (try? JSONDecoder().decode([InstalledApp].self, from: data)) ?? []
-    }
-
-    /// Merge cached installs into the live scan. De-duplicated by
-    /// normalized bundle id + version + build, live copies win.
-    static func mergeInstalledApps(scanned: [InstalledApp], cached: [InstalledApp])
-        -> (apps: [InstalledApp], cacheContribution: Int) {
-        func key(_ app: InstalledApp) -> String {
-            [BundleID.normalized(app.bundleIdentifier),
-             app.version ?? "", app.buildVersion ?? ""].joined(separator: "|")
-        }
-        var seen = Set(scanned.map(key))
-        var apps = scanned
-        var contribution = 0
-        for app in cached where seen.insert(key(app)).inserted {
-            apps.append(app)
-            contribution += 1
-        }
-        return (apps, contribution)
-    }
-
-    /// Persists the installed list to UserDefaults and to a JSON file in
-    /// each resolvable app group. Best-effort; failures are ignored.
-    /// Only called from the primary instance, so the cache is overwritten
-    /// with the current truth whenever the primary scan runs.
-    static func cacheInstalledApps(_ apps: [InstalledApp]) {
-        guard let data = encodeCachedInstalledApps(apps) else { return }
-        AppDefaults.store.set(data, forKey: cachedInstalledAppsKey)
-        for file in cacheFileURLs("installed.json") {
-            try? FileManager.default.createDirectory(
-                at: file.deletingLastPathComponent(),
-                withIntermediateDirectories: true)
-            try? data.write(to: file, options: [.atomic])
-        }
-    }
-
-    /// App-group cache file first (shared across instances), then the
-    /// UserDefaults copy.
-    static func cachedInstalledApps() -> [InstalledApp] {
-        for file in cacheFileURLs("installed.json") {
-            guard let data = try? Data(contentsOf: file) else { continue }
-            let apps = decodeCachedInstalledApps(data)
-            if !apps.isEmpty { return apps }
-        }
-        guard let data = AppDefaults.store.data(forKey: cachedInstalledAppsKey) else {
-            return []
-        }
-        return decodeCachedInstalledApps(data)
-    }
-
     // MARK: Installed apps
-
-    /// Accepts a picked folder that is `Applications`, `Documents`
-    /// (containing Applications), or a HOME (containing Documents/Applications).
-    static func applicationsDirectory(under folder: URL) -> URL? {
-        let fm = FileManager.default
-        let candidates = [
-            folder,
-            folder.appendingPathComponent("Applications", isDirectory: true),
-            folder.appendingPathComponent("Documents/Applications", isDirectory: true),
-            folder.appendingPathComponent("LiveContainer/Applications", isDirectory: true),
-            folder.appendingPathComponent("LiveContainer/Shared/Applications", isDirectory: true),
-            folder.appendingPathComponent("Shared/Applications", isDirectory: true),
-        ]
-        for candidate in candidates {
-            guard let items = try? fm.contentsOfDirectory(
-                at: candidate, includingPropertiesForKeys: nil) else { continue }
-            if items.contains(where: { $0.pathExtension.lowercased() == "app" }) {
-                return candidate
-            }
-        }
-        return nil
-    }
 
     static func installedApps(in applicationsDir: URL) -> [InstalledApp] {
         guard let bundles = try? FileManager.default.contentsOfDirectory(
@@ -518,28 +266,4 @@ enum LiveContainerDiscovery {
         }
     }
 
-    // MARK: Manual folder bookmark
-
-    static func saveFolderBookmark(_ url: URL) throws {
-        let accessing = url.startAccessingSecurityScopedResource()
-        defer { if accessing { url.stopAccessingSecurityScopedResource() } }
-        let data = try url.bookmarkData(
-            options: [], includingResourceValuesForKeys: nil, relativeTo: nil)
-        AppDefaults.store.set(data, forKey: folderBookmarkKey)
-    }
-
-    static func resolveBookmarkedFolder() -> URL? {
-        guard let data = AppDefaults.store.data(forKey: folderBookmarkKey) else { return nil }
-        var stale = false
-        return try? URL(resolvingBookmarkData: data, options: [],
-                        relativeTo: nil, bookmarkDataIsStale: &stale)
-    }
-
-    static func clearFolderBookmark() {
-        AppDefaults.store.removeObject(forKey: folderBookmarkKey)
-    }
-
-    static var hasFolderBookmark: Bool {
-        AppDefaults.store.data(forKey: folderBookmarkKey) != nil
-    }
 }

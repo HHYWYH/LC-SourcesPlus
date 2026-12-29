@@ -79,8 +79,7 @@ struct HistoryBackup: Codable {
 /// installed (by scanning, never by merely tapping Install). Records
 /// persist after the app/source is removed, until the user deletes
 /// them; deletions are blacklisted so the next scan does not silently
-/// re-add them. Persisted in AppDefaults.store (the dylib suite in
-/// the dylib edition).
+/// re-add them. Persisted in AppDefaults.store.
 @MainActor
 final class HistoryStore: ObservableObject {
     static let shared = HistoryStore()
@@ -563,9 +562,6 @@ final class HistoryStore: ObservableObject {
                         Task { @MainActor in self?.launchFailed = true }
                     },
                     toggleCancel: false)
-                #if !LCS_DYLIB
-                handedOffAt = Date()
-                #endif
                 // Poll: download phase (dylib), then scan-confirm
                 // installation until satisfied, launch/download
                 // failure, or the post-handoff timeout.
@@ -574,7 +570,6 @@ final class HistoryStore: ObservableObject {
                 while true {
                     if Task.isCancelled { return }
                     try? await Task.sleep(nanoseconds: 2_000_000_000)
-                    #if LCS_DYLIB
                     switch DownloadManager.shared.phase(
                         for: record.bundleIdentifier) {
                     case .downloading(let fraction):
@@ -602,7 +597,6 @@ final class HistoryStore: ObservableObject {
                         if handedOffAt == nil { downloadFailed = true }
                     }
                     if downloadFailed { break }
-                    #endif
                     await state.refreshInstalledOnly()
                     if isSatisfied(record: record,
                                    expectedVersion: expectedVersion,
@@ -1119,8 +1113,7 @@ struct ExportFile: Identifiable {
     var id: String { url.absoluteString }
 }
 
-/// Share sheet that also works from the dylib overlay's hosting
-/// controller (presented as a SwiftUI sheet like the other sheets).
+/// Share sheet presented as a SwiftUI sheet like the other sheets.
 struct ActivityShareView: UIViewControllerRepresentable {
     var items: [Any]
 

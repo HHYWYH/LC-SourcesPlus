@@ -65,7 +65,7 @@ final class SourcesPlusCoordinator {
         }
         hosting.onWillDisappear = {
             NotificationCenter.default.post(
-                name: Notification.Name("LCSOverlayWillHide"), object: nil)
+                name: Notification.Name("SourcesPlusTabWillHide"), object: nil)
         }
         hostingController = hosting
         return hosting

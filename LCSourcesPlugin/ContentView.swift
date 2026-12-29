@@ -17,20 +17,8 @@ struct ContentView: View {
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
     @State private var showingHistory = false
-    @State private var showingDeleteSourceHint = false
     @State private var ignoreAllCount: Int?
     @State private var clearIgnoresCount: Int?
-
-    #if LCS_DYLIB
-    /// dylib edition: no large title (it pushed the toolbar buttons
-    /// into a separate row above the title); the title sits in the
-    /// toolbar's leading item instead, level with the buttons.
-    private static let navTitle = ""
-    private static let titleDisplayMode: NavigationBarItem.TitleDisplayMode = .inline
-    #else
-    private static let navTitle = L10n.t("源+", "Sources+")
-    private static let titleDisplayMode: NavigationBarItem.TitleDisplayMode = .large
-    #endif
 
     /// Sentinel selection for the leading "已安装" chip (not a real category).
     private static let installedCategory = "__installed__"
@@ -110,25 +98,8 @@ struct ContentView: View {
     var body: some View {
         let derived = derive()
         return NavigationStack {
-            Group {
-                #if LCS_DYLIB
-                // Custom header row (title level with the action
-                // buttons); the system navigation bar is hidden.
-                // A toolbar leading item does not work here: iOS 26
-                // collapses wide leading text into an overflow "…".
-                mainStack(derived)
-                    .toolbar(.hidden, for: .navigationBar)
-                #else
-                mainStack(derived)
-                    .navigationTitle(L10n.t("源+", "Sources+"))
-                    .searchable(text: $searchText, prompt: Text(L10n.t("搜索 App、开发者或 Bundle ID", "Search apps, developers, or Bundle ID")))
-                    .toolbar {
-                        ToolbarItemGroup(placement: .topBarTrailing) {
-                            headerActions
-                        }
-                    }
-                #endif
-            }
+            mainStack(derived)
+                .toolbar(.hidden, for: .navigationBar)
             .sheet(isPresented: $showingInstalledDiagnostics) {
                 InstalledDiagnosticsView()
             }
@@ -143,13 +114,6 @@ struct ContentView: View {
             .sheet(isPresented: $showingHistory) {
                 HistoryView()
                     .environmentObject(state)
-            }
-            .alert(L10n.t("删除源", "Remove Source"),
-                   isPresented: $showingDeleteSourceHint) {
-                Button(L10n.t("好", "OK"), role: .cancel) {}
-            } message: {
-                Text(L10n.t("源与 LiveContainer 原生源页共用同一份列表，删除源请从菜单打开 LC 原生源页操作。",
-                            "Sources are shared with LiveContainer's native Sources page. To remove one, open the native page from the menu and delete it there."))
             }
             .alert(L10n.t("忽略所有更新", "Ignore All Updates"), isPresented: Binding(
                 get: { ignoreAllCount != nil },
@@ -188,25 +152,6 @@ struct ContentView: View {
             .sheet(isPresented: $showingAdvanced) {
                 AdvancedOptionsView()
             }
-            .alert(selfUpdateAlertTitle, isPresented: Binding(
-                get: { state.selfUpdateAlert != nil },
-                set: { if !$0 { state.selfUpdateAlert = nil } }
-            )) {
-                if case .updateAvailable(let info) = state.selfUpdateAlert {
-                    Button(L10n.t("前往下载", "Download")) {
-                        openURL(info.preferredDownloadURL)
-                        state.selfUpdateAlert = nil
-                    }
-                    Button(L10n.t("忽略此版本", "Ignore This Version")) {
-                        state.ignoreSelfUpdate(version: info.version)
-                    }
-                    Button(L10n.t("稍后", "Later"), role: .cancel) { state.selfUpdateAlert = nil }
-                } else {
-                    Button(L10n.t("好", "OK"), role: .cancel) { state.selfUpdateAlert = nil }
-                }
-            } message: {
-                Text(selfUpdateAlertMessage)
-            }
             .alert(L10n.t("无法调起安装", "Couldn't Start Install"), isPresented: Binding(
                 get: { installFailureEntry != nil },
                 set: { if !$0 { installFailureEntry = nil } }
@@ -239,10 +184,8 @@ struct ContentView: View {
     @ViewBuilder
     private func mainStack(_ derived: Derived) -> some View {
         VStack(spacing: 0) {
-            #if LCS_DYLIB
             dylibHeader
             dylibSearchField
-            #endif
             filterBar
             if state.isRefreshing && !state.entries.isEmpty {
                 HStack(spacing: 6) {
@@ -254,22 +197,6 @@ struct ContentView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.horizontal)
                 .padding(.bottom, 4)
-            }
-            if state.installedAppsFromCache {
-                Text(L10n.t("已安装列表包含上次在主 LiveContainer 同步的缓存，在主 LiveContainer 打开一次可刷新", "Installed list includes cache from the last sync in the primary LiveContainer; open there once to refresh"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.bottom, 4)
-            }
-            if state.sourceURLsFromCache {
-                Text(L10n.t("源列表来自上次同步（副实例无法直接读取主 LC 源）", "Source list from last sync (secondary instances can't read the primary LC sources directly)"))
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .padding(.horizontal)
-                    .padding(.bottom, 4)
             }
             if derived.baseCount > 0 {
                 categoryChips(derived)
@@ -291,13 +218,12 @@ struct ContentView: View {
         }
         .background(Color(.systemGroupedBackground))
         .onReceive(NotificationCenter.default.publisher(
-            for: Notification.Name("LCSOverlayWillHide"))) { _ in
+            for: Notification.Name("SourcesPlusTabWillHide"))) { _ in
             dismissKeyboardIfSearchEmpty()
         }
     }
 
-    /// Menu (+) and refresh actions, shared by the IPA toolbar and
-    /// the dylib custom header.
+    /// Menu (+) and refresh actions in the custom header.
     @ViewBuilder
     private var headerActions: some View {
         Menu {
@@ -337,24 +263,15 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("高级选项", "Advanced"), systemImage: "gearshape.2")
             }
-            #if !LCS_DYLIB
-            Button {
-                Task { await state.checkSelfUpdate(manual: true) }
-            } label: {
-                Label(state.isCheckingSelfUpdate ? L10n.t("正在检查更新…", "Checking for Updates…") : L10n.t("检查更新", "Check for Updates"),
-                      systemImage: "arrow.down.circle")
-            }
-            .disabled(state.isCheckingSelfUpdate)
-            #endif
             Divider()
             Button {
-                if let url = URL(string: "https://github.com/HHYWYH/LC-Source-Browser") {
+                if let url = URL(string: "https://github.com/HHYWYH/LC-SourcesPlus") {
                     openURL(url)
                 }
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (71)")
+            Text("v2.0.0 (72)")
                 .font(.footnote)
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -368,7 +285,6 @@ struct ContentView: View {
         .disabled(state.isLoading)
     }
 
-    #if LCS_DYLIB
     private var dylibHeader: some View {
         HStack(alignment: .center) {
             Text(L10n.t("源+", "Sources+"))
@@ -406,37 +322,6 @@ struct ContentView: View {
         .padding(.horizontal)
         .padding(.bottom, 8)
     }
-    #endif
-
-    private var selfUpdateAlertTitle: String {
-        switch state.selfUpdateAlert {
-        case .updateAvailable(let info): return L10n.t("发现新版本 v\(info.version)", "Version v\(info.version) Available")
-        case .upToDate: return L10n.t("已是最新版本", "You're Up to Date")
-        case .failed: return L10n.t("检查更新失败", "Update Check Failed")
-        case nil: return ""
-        }
-    }
-
-    private var selfUpdateAlertMessage: String {
-        switch state.selfUpdateAlert {
-        case .updateAvailable(let info):
-            var text = L10n.t("源浏览器有新版本 v\(info.version) 可用。", "A new version of Source Browser, v\(info.version), is available.")
-            if let notes = info.notesExcerpt, !notes.isEmpty {
-                text += "\n\n" + notes
-            }
-            if !text.contains("dylib") {
-                text += L10n.t("\n\n另有 dylib 版可用：覆盖 LiveContainer「源」页面浏览与检测更新，带可更新数量角标，详见 Release 说明。", "\n\nA dylib edition is also available: it overlays LiveContainer's Sources tab for browsing and update checks, with an update-count badge. See the release notes.")
-            }
-            return text
-        case .upToDate(let current, _):
-            return L10n.t("当前版本 v\(current) 已是最新版本。", "Version v\(current) is the latest version.")
-        case .failed(let message):
-            return message
-        case nil:
-            return ""
-        }
-    }
-
     private var filterBar: some View {
         HStack(spacing: 12) {
             Menu {
@@ -566,9 +451,7 @@ struct ContentView: View {
             emptyState(
                 icon: "tray",
                 title: L10n.t("没有找到源", "No Sources Found"),
-                message: state.homePath == nil
-                    ? L10n.t("未检测到 LiveContainer 环境（LC_HOME_PATH）。请在 LiveContainer 里运行本 App，或手动选择 LiveContainer 的 Documents 文件夹 / 添加源 URL。", "No LiveContainer environment detected (LC_HOME_PATH). Run this app inside LiveContainer, or manually choose LiveContainer's Documents folder / add a source URL.")
-                    : L10n.t("LiveContainer 里还没有添加源，或未能读取到源列表。若在副 LiveContainer（灰色图标）中打开，副实例无法直接读取主 LiveContainer 的源列表：请先在主 LiveContainer 中打开一次本 App 同步源列表，之后副实例即可显示；或手动选择文件夹 / 添加源 URL。", "No sources have been added in LiveContainer, or the source list couldn't be read. In a secondary LiveContainer (gray icon), the primary instance's sources can't be read directly: open this app once in the primary LiveContainer to sync the source list, then it will show here; or manually choose a folder / add a source URL."))
+                message: L10n.t("还没有添加源。点右上角菜单「管理源」添加源 URL。", "No sources yet. Use Manage Sources in the top-right menu to add a source URL."))
         } else if derived.filtered.isEmpty {
             emptyState(
                 icon: "magnifyingglass",
@@ -1003,9 +886,8 @@ struct InstalledDiagnosticsView: View {
                              : L10n.t("文件扫描", "File Scan"))
                     } label: { Text(L10n.t("已安装数据来源", "Installed Data Source")) }
                     LabeledContent { Text(L10n.t("\(state.scannedInstalledCount) 个", "\(state.scannedInstalledCount)")) } label: { Text(L10n.t("本次扫描识别", "Found in This Scan")) }
-                    LabeledContent { Text(L10n.t("\(state.cachedInstalledCount) 个", "\(state.cachedInstalledCount)")) } label: { Text(L10n.t("缓存补充", "From Cache")) }
                     LabeledContent { Text(L10n.t("\(state.installedApps.count) 个", "\(state.installedApps.count)")) } label: { Text(L10n.t("已安装合计", "Total Installed")) }
-                    Text(L10n.t("若有 App 未被识别为已安装，请把下方列表与缺失的 App 名称反馈给作者。若在副 LiveContainer 中打开，请先在主 LiveContainer 打开一次本 App 同步已安装缓存。", "If an app isn't detected as installed, please report the list below and the missing app's name to the author. In a secondary LiveContainer, open this app once in the primary LiveContainer first to sync the installed-apps cache."))
+                    Text(L10n.t("若有 App 未被识别为已安装，请把下方列表与缺失的 App 名称反馈给作者。", "If an app isn't detected as installed, please report the list below and the missing app's name to the author."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }

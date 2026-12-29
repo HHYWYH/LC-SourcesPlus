@@ -1,15 +1,9 @@
 import Foundation
 import UIKit
 
-/// Route B (dylib edition): the plugin downloads the IPA itself so
-/// progress shows on the source page, then hands the local file to
-/// LiveContainer via the existing install deep link
-/// (`livecontainer://install?url=file://…`). LC skips its own
-/// download for a file URL and goes straight to the official
-/// install/replace options on the App tab — that handoff is what
-/// this build verifies on-device. The IPA edition never uses this:
-/// a file in its guest sandbox is not reliably readable by the host,
-/// so it keeps the remote-URL deep link (see `InstallFlow`).
+/// The plugin downloads the IPA itself so progress shows on the
+/// source page, then hands the local file to LiveContainer via the
+/// install deep link (`livecontainer://install?url=file://…`).
 @MainActor
 final class DownloadManager: ObservableObject {
     static let shared = DownloadManager()
@@ -250,26 +244,19 @@ final class DownloadManager: ObservableObject {
     }
 }
 
-/// Single entry point for every Install/Update tap.
-/// dylib: self-download + file handoff (DownloadManager).
-/// IPA: unchanged remote-URL deep link.
+/// Single entry point for every Install/Update tap:
+/// self-download + file handoff (DownloadManager).
 @MainActor
 enum InstallFlow {
     static func start(bundleIdentifier: String, downloadURL: URL,
                       noteLaunched: @escaping () -> Void,
                       onFailure: @escaping () -> Void,
                       toggleCancel: Bool = true) {
-        #if LCS_DYLIB
         DownloadManager.shared.handleTap(
             bundleIdentifier: bundleIdentifier,
             downloadURL: downloadURL,
             handlers: .init(onHandoff: noteLaunched,
                             onLaunchFailure: onFailure),
             toggleCancel: toggleCancel)
-        #else
-        noteLaunched()
-        InstallLauncher.launch(downloadURL: downloadURL,
-                               onFailure: onFailure)
-        #endif
     }
 }

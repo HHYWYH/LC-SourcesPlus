@@ -185,13 +185,6 @@ enum SourceService {
         return try? decode(entry.data, url: url)
     }
 
-    /// Hash of the cached body without decoding it, if any.
-    static func cachedContentHash(for url: URL) -> String? {
-        SourceDiskCache.load(for: url).map {
-            SourceCacheLogic.contentHash($0.data)
-        }
-    }
-
     /// Network fetch with conditional revalidation against the disk
     /// cache. `forceNetwork` (pull-to-refresh) skips validators so the
     /// server must return a fresh body. A successful body replaces the
