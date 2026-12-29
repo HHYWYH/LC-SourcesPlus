@@ -997,7 +997,9 @@ struct HistoryView: View {
     @ViewBuilder
     private func appRow(_ record: HistoryAppRecord,
                         isBlacklisted: Bool = false) -> some View {
-        if let entry = entryByID[record.id] {
+        if let entry = entryByID[record.id]
+            ?? BundleIDAliases.source(forActual: record.id)
+                .flatMap({ entryByID[BundleID.normalized($0)] }) {
             AppCard(entry: entry,
                     downloadPhase: downloads.phase(for: record.id),
                     onOpen: {},

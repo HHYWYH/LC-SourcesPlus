@@ -186,9 +186,11 @@ final class SilentInstall {
             armed = nil
             stopPolling()
             if shouldReturn { selectTab("sourcesplus") }
-            finishCover()
             Task {
+                // Refresh before the cover fades so the revealed page
+                // already shows the installed state / learned alias.
                 await AppState.shared.load()
+                finishCover()
                 // Give LC a moment to leave its installing state.
                 try? await Task.sleep(nanoseconds: 1_000_000_000)
                 if shouldReturn {
