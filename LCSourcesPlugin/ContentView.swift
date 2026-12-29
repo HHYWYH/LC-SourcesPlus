@@ -271,7 +271,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (74)")
+            Text("v2.0.0 (75)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -375,7 +375,7 @@ struct ContentView: View {
     private func switchCategory(translation: CGSize, derived: Derived) {
         let dx = translation.width, dy = translation.height
         guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
-        let tabs: [String?] = [Self.installedCategory, Self.favoritesCategory, nil]
+        let tabs: [String?] = [Self.installedCategory] + (derived.favoritesCount > 0 ? [Self.favoritesCategory] : []) + [nil]
             + derived.categoryCounts.map { $0.name as String? }
         guard tabs.count > 1 else { return }
         let index = tabs.firstIndex(of: selectedCategory) ?? 2
@@ -394,11 +394,13 @@ struct ContentView: View {
                         selectedCategory = Self.installedCategory
                     }
                     .id(chipID(for: Self.installedCategory))
-                    categoryChip(title: L10n.t("收藏", "Favorites"), count: derived.favoritesCount,
-                                 isSelected: selectedCategory == Self.favoritesCategory) {
-                        selectedCategory = Self.favoritesCategory
+                    if derived.favoritesCount > 0 {
+                        categoryChip(title: L10n.t("收藏", "Favorites"), count: derived.favoritesCount,
+                                     isSelected: selectedCategory == Self.favoritesCategory) {
+                            selectedCategory = Self.favoritesCategory
+                        }
+                        .id(chipID(for: Self.favoritesCategory))
                     }
-                    .id(chipID(for: Self.favoritesCategory))
                     categoryChip(title: L10n.t("全部", "All"), count: derived.baseCount,
                                  isSelected: selectedCategory == nil) {
                         selectedCategory = nil
@@ -414,6 +416,19 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
+            }
+            .onChange(of: derived.favoritesCount) { count in
+                if count == 0 && selectedCategory == Self.favoritesCategory {
+                    selectedCategory = nil
+                }
+            }
+            .onChange(of: derived.categoryCounts.map(\.name)) { names in
+                if let selected = selectedCategory,
+                   selected != Self.installedCategory,
+                   selected != Self.favoritesCategory,
+                   !names.contains(selected) {
+                    selectedCategory = nil
+                }
             }
             .onChange(of: selectedCategory) { newValue in
                 withAnimation(.easeInOut(duration: 0.2)) {
@@ -452,6 +467,10 @@ struct ContentView: View {
                 icon: "tray",
                 title: L10n.t("没有找到源", "No Sources Found"),
                 message: L10n.t("还没有添加源。点右上角菜单「管理源」添加源 URL。", "No sources yet. Use Manage Sources in the top-right menu to add a source URL."))
+        } else if derived.filtered.isEmpty && selectedCategory != nil {
+            Color.clear
+                .frame(maxWidth: .infinity, maxHeight: .infinity)
+                .contentShape(Rectangle())
         } else if derived.filtered.isEmpty {
             emptyState(
                 icon: "magnifyingglass",
