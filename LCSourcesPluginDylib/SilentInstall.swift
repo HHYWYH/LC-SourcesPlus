@@ -24,6 +24,7 @@ final class SilentInstall {
     private var coverWindow: UIWindow?
     private weak var coverStack: UIStackView?
     private weak var coverRing: CAShapeLayer?
+    private weak var coverArc: CALayer?
     private weak var coverStatus: UILabel?
     private var pollTimer: Timer?
     private var hookInstalled = false
@@ -250,25 +251,50 @@ final class SilentInstall {
         let ringView = UIView()
         ringView.translatesAutoresizingMaskIntoConstraints = false
         NSLayoutConstraint.activate([
-            ringView.widthAnchor.constraint(equalToConstant: 44),
-            ringView.heightAnchor.constraint(equalToConstant: 44),
+            ringView.widthAnchor.constraint(equalToConstant: 52),
+            ringView.heightAnchor.constraint(equalToConstant: 52),
         ])
+        // Static dashed ring.
         let ring = CAShapeLayer()
+        ring.frame = CGRect(x: 0, y: 0, width: 52, height: 52)
         ring.path = UIBezierPath(
-            arcCenter: CGPoint(x: 22, y: 22), radius: 20,
+            arcCenter: CGPoint(x: 26, y: 26), radius: 21,
             startAngle: 0, endAngle: .pi * 2, clockwise: true).cgPath
         ring.fillColor = UIColor.clear.cgColor
-        ring.strokeColor = UIColor.systemBlue.cgColor
+        ring.strokeColor = UIColor.systemBlue.withAlphaComponent(0.3).cgColor
         ring.lineWidth = 3
         ring.lineCap = .round
-        ring.lineDashPattern = [4, 5]
+        ring.lineDashPattern = [3, 5]
         ringView.layer.addSublayer(ring)
+        // Inner gradient arc orbiting clockwise inside the dashed ring.
+        let arcBox = CALayer()
+        arcBox.frame = CGRect(x: 0, y: 0, width: 52, height: 52)
+        let arcMask = CAShapeLayer()
+        arcMask.frame = arcBox.bounds
+        arcMask.path = UIBezierPath(
+            arcCenter: CGPoint(x: 26, y: 26), radius: 14,
+            startAngle: -.pi / 2, endAngle: 0, clockwise: true).cgPath
+        arcMask.fillColor = UIColor.clear.cgColor
+        arcMask.strokeColor = UIColor.black.cgColor
+        arcMask.lineWidth = 3.5
+        arcMask.lineCap = .round
+        let gradient = CAGradientLayer()
+        gradient.frame = arcBox.bounds
+        gradient.colors = [
+            UIColor.systemCyan.withAlphaComponent(0).cgColor,
+            UIColor.systemBlue.cgColor,
+        ]
+        gradient.startPoint = CGPoint(x: 0, y: 0)
+        gradient.endPoint = CGPoint(x: 1, y: 1)
+        gradient.mask = arcMask
+        arcBox.addSublayer(gradient)
+        ringView.layer.addSublayer(arcBox)
         let spin = CABasicAnimation(keyPath: "transform.rotation.z")
         spin.fromValue = 0
         spin.toValue = Double.pi * 2
-        spin.duration = 1.4
+        spin.duration = 1.6
         spin.repeatCount = .infinity
-        ring.add(spin, forKey: "spin")
+        arcBox.add(spin, forKey: "spin")
         let stack = UIStackView(
             arrangedSubviews: [icon, name, status, ringView])
         stack.axis = .vertical
@@ -294,6 +320,7 @@ final class SilentInstall {
         ])
         coverStack = stack
         coverRing = ring
+        coverArc = arcBox
         coverStatus = status
         window.rootViewController = vc
         window.isHidden = false
@@ -321,21 +348,22 @@ final class SilentInstall {
         coverStatus = nil
         status?.text = L10n.t("安装完成", "Installed")
         if let ring {
-            ring.removeAnimation(forKey: "spin")
+            coverArc?.removeFromSuperlayer()
             CATransaction.begin()
             CATransaction.setAnimationDuration(0.3)
             ring.lineDashPattern = nil
             ring.strokeColor = UIColor.systemGreen.cgColor
             CATransaction.commit()
             let tick = CAShapeLayer()
+            tick.frame = ring.frame
             let tickPath = UIBezierPath()
-            tickPath.move(to: CGPoint(x: 13, y: 22.5))
-            tickPath.addLine(to: CGPoint(x: 19.5, y: 29))
-            tickPath.addLine(to: CGPoint(x: 31, y: 15.5))
+            tickPath.move(to: CGPoint(x: 16, y: 27))
+            tickPath.addLine(to: CGPoint(x: 23, y: 34))
+            tickPath.addLine(to: CGPoint(x: 37, y: 18))
             tick.path = tickPath.cgPath
             tick.fillColor = UIColor.clear.cgColor
             tick.strokeColor = UIColor.systemGreen.cgColor
-            tick.lineWidth = 3.5
+            tick.lineWidth = 4
             tick.lineCap = .round
             tick.lineJoin = .round
             tick.strokeEnd = 0
@@ -350,7 +378,7 @@ final class SilentInstall {
             tickDraw.isRemovedOnCompletion = false
             tick.add(tickDraw, forKey: "draw")
         }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.9) {
             UIView.animate(withDuration: 0.25, animations: {
                 window.alpha = 0
             }, completion: { _ in
