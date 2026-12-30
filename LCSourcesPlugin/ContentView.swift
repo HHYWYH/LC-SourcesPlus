@@ -271,7 +271,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (76)")
+            Text("v2.0.0 (77)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -483,6 +483,7 @@ struct ContentView: View {
                 LazyVStack(spacing: 12) {
                     ForEach(derived.filtered) { entry in
                         AppCard(entry: entry,
+                                showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),
                                 onOpen: { selectedEntry = entry },
@@ -625,6 +626,7 @@ struct DownloadProgressRing: View {
 struct AppCard: View, Equatable {
     let entry: AppEntry
     var showNewBadge = true
+    var showInstalledVersion = false
     var downloadPhase: DownloadManager.Phase?
     var onOpen: () -> Void
     var onInstall: () -> Void
@@ -634,6 +636,21 @@ struct AppCard: View, Equatable {
     /// refresh/scroll, progress ticks still re-render their card.
     static func == (lhs: AppCard, rhs: AppCard) -> Bool {
         lhs.entry == rhs.entry && lhs.downloadPhase == rhs.downloadPhase
+            && lhs.showInstalledVersion == rhs.showInstalledVersion
+            && lhs.showNewBadge == rhs.showNewBadge
+    }
+
+    /// Installed category shows the actual installed version
+    /// (with build when it differs); elsewhere the source latest.
+    private var displayVersion: String? {
+        if showInstalledVersion, let installed = entry.installed,
+           let version = installed.version, !version.isEmpty {
+            if let build = installed.buildVersion, !build.isEmpty, build != version {
+                return "\(version) (\(build))"
+            }
+            return version
+        }
+        return entry.latestVersion?.version
     }
 
     var body: some View {
@@ -668,7 +685,7 @@ struct AppCard: View, Equatable {
                     }
                 }
                 Spacer(minLength: 8)
-                if let version = entry.latestVersion?.version {
+                if let version = displayVersion {
                     Text("v\(version)")
                         .font(.caption)
                         .fontWeight(.semibold)
