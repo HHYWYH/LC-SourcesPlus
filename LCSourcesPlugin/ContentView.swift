@@ -238,9 +238,9 @@ struct ContentView: View {
                 .padding(.horizontal)
                 .padding(.bottom, 4)
             }
-            if derived.baseCount > 0 {
-                categoryChips(derived)
-            }
+            // Always visible: with zero sources the Installed tab
+            // is the only way to reach local app cards.
+            categoryChips(derived)
             content(derived)
                 // Horizontal swipe cycles categories (wrapping both
                 // ways). Simultaneous so list scrolling and card taps
@@ -311,7 +311,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (81)")
+            Text("v2.0.0 (82)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -503,7 +503,7 @@ struct ContentView: View {
                 Text(L10n.t("正在读取源…", "Loading sources…")).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if state.sourceURLs.isEmpty && selectedCategory != Self.installedCategory {
+        } else if state.sourceURLs.isEmpty && selectedCategory == nil {
             emptyState(
                 icon: "tray",
                 title: L10n.t("没有找到源", "No Sources Found"),
