@@ -18,3 +18,26 @@
 
 - 本版需要**支持 Add-on 的最新 LiveContainer nightly**（2026-12-26 之后、带 Add-ons 管理与可编辑标签栏的构建）。稳定版和旧 nightly 没有 Add-on 系统，装了也不会出现「源+」标签页。
 - 如果你还在用旧版 LiveContainer，请继续使用 [源浏览器 v1.17.0](https://github.com/HHYWYH/LC-SourcesPlus/releases/tag/v1.17.0)，功能完整，不要升级到 2.0。
+
+---
+
+## Sources+ v2.0.0 build 78 (Prerelease)
+
+- Renamed to Sources+ / 源+, now a standalone plugin for the latest Add-on LiveContainer, dylib only, no longer compatible with older LiveContainer.
+- Manages its own source list (add / remove / enable-disable); imports your native sources once on first launch, no ongoing sync. Manage Sources can import from LiveContainer sources anytime to fill in missing ones.
+- Installed/update detection via the official Add-on channel; tab badge via the official API, shown on cold start. Installed cards show the actual installed version.
+- Apps whose source Bundle ID is wrong are auto-matched via learned alias mapping, so installed state, updates and history stay correct.
+- New Advanced option: Silent Install (Experimental) — overwrite updates auto-replace and return to Sources+, off by default, no page jumps during install.
+- Detail page is now a navigation push; update directly from the detail page. Button state switches faster after first install.
+- History reinstall can be cancelled, queue shows a blue progress bar; history cards no longer show the New badge; backup file renamed to `sources-plus-backup.json`.
+- Favorites tab hides when empty; blank pages swipe across the whole page to switch categories.
+- Unified blue accent; version shown at the bottom of the menu.
+- Shorter English labels (Sources / Recent), no more truncation.
+- Image cache and source data are isolated, no longer affecting all of LiveContainer.
+
+Install: place `LCSourcesPlus.dylib` in `Documents/Tweaks/UIAddOns/`, Sign it, restart LiveContainer. Upgrading from the old version: delete the old `LCSourcesPlugin.dylib`.
+
+## Requirements
+
+- Requires the **latest LiveContainer nightly with Add-on support** (builds after 2026-12-26 with Add-ons management and editable tab bar). Stable and older nightlies have no Add-on system; the Sources+ tab will not appear.
+- On older LiveContainer, keep using [Source Browser v1.17.0](https://github.com/HHYWYH/LC-SourcesPlus/releases/tag/v1.17.0) instead of upgrading to 2.0.
