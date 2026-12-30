@@ -663,6 +663,7 @@ struct HistoryView: View {
     @State private var showingImporter = false
     @State private var exportFile: ExportFile?
     @State private var alertMessage: String?
+    @State private var toastMessage: String?
     @State private var confirmingDeleteAll = false
     @State private var confirmingRestoreAllBlacklist = false
     @State private var confirmingPurge: HistoryAppRecord?
@@ -707,6 +708,19 @@ struct HistoryView: View {
                 }
             }
             .listStyle(.insetGrouped)
+            .overlay(alignment: .top) {
+                if let toastMessage {
+                    Text(toastMessage)
+                        .foregroundStyle(.gray)
+                        .padding(.horizontal, 22)
+                        .padding(.vertical, 12)
+                        .background(Color.white, in: Capsule())
+                        .shadow(color: .black.opacity(0.12), radius: 12, y: 4)
+                        .padding(.top, 8)
+                        .transition(.move(edge: .top).combined(with: .opacity))
+                }
+            }
+            .animation(.easeInOut(duration: 0.25), value: toastMessage)
             .navigationTitle(L10n.t("历史记录", "History"))
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
@@ -1082,27 +1096,31 @@ struct HistoryView: View {
             let accessing = url.startAccessingSecurityScopedResource()
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
             do {
-                let counts = try history.importData(Data(contentsOf: url))
+                _ = try history.importData(Data(contentsOf: url))
                 // Importing a backup means restoring: add all history
                 // sources right away instead of a second manual tap.
                 addingSources = true
                 Task { @MainActor in
-                    let before = state.managedSourceURLs.count
                     let urls = history.sources.compactMap { URL(string: $0.url) }
                     await state.addSourcesBatch(urls)
-                    let added = state.managedSourceURLs.count - before
                     addingSources = false
-                    alertMessage = L10n.t(
-                        "已导入 \(counts.sources) 个源、\(counts.apps) 条安装记录，已自动添加 \(added) 个源。可点「一键逐个重装未安装」恢复应用。",
-                        "Imported \(counts.sources) sources and \(counts.apps) install records; \(added) sources added automatically. Use \"Reinstall Missing\" to restore apps.")
+                    showToast(L10n.t("✓ 导入成功", "Imported"))
                 }
             } catch {
-                alertMessage = L10n.t("导入失败：\(error.localizedDescription)",
-                                      "Import failed: \(error.localizedDescription)")
+                showToast(L10n.t("导入失败，请重新导入",
+                                 "Import failed, please try again"))
             }
-        case .failure(let error):
-            alertMessage = L10n.t("导入失败：\(error.localizedDescription)",
-                                  "Import failed: \(error.localizedDescription)")
+        case .failure:
+            showToast(L10n.t("导入失败，请重新导入",
+                             "Import failed, please try again"))
+        }
+    }
+
+    private func showToast(_ message: String) {
+        toastMessage = message
+        Task { @MainActor in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            if toastMessage == message { toastMessage = nil }
         }
     }
 
