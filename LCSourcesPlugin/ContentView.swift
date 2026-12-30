@@ -14,6 +14,7 @@ struct ContentView: View {
     @State private var selectedCategory: String? // nil = all categories
     @State private var onlyUpdates = false
     @State private var selectedEntry: AppEntry?
+    @State private var selectedLocalApp: InstalledApp?
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
     @State private var showingHistory = false
@@ -35,6 +36,7 @@ struct ContentView: View {
         var favoritesCount = 0
         var categoryCounts: [(name: String, count: Int)] = []
         var filtered: [AppEntry] = []
+        var localInstalled: [InstalledApp] = []
     }
 
     private func derive() -> Derived {
@@ -92,6 +94,36 @@ struct ContentView: View {
             filtered = base.filter { $0.categoryName == selectedCategory }
         }
         derived.filtered = EntrySorting.sorted(filtered, order: state.sortOrder)
+        // Installed apps not matched to any source entry (respecting
+        // learned aliases) still show in the Installed category,
+        // even with no sources at all.
+        if selectedCategory == Self.installedCategory, !onlyUpdates,
+           selectedSource == nil {
+            var matched = Set<String>()
+            for entry in state.entries {
+                if let installed = entry.installed {
+                    for id in installed.allBundleIdentifiers {
+                        matched.insert(BundleID.normalized(id))
+                    }
+                }
+                if let actual = BundleIDAliases.actual(
+                    forSource: entry.app.bundleIdentifier) {
+                    matched.insert(BundleID.normalized(actual))
+                }
+            }
+            var seen = Set<String>()
+            derived.localInstalled = state.installedApps.filter { app in
+                let ids = app.allBundleIdentifiers.map(BundleID.normalized)
+                guard !ids.contains(where: matched.contains),
+                      seen.insert(ids.first ?? "").inserted else { return false }
+                if !query.isEmpty {
+                    let haystack = (app.name + " " + app.bundleIdentifier).lowercased()
+                    if !haystack.contains(query) { return false }
+                }
+                return true
+            }.sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
+            derived.installedCount += derived.localInstalled.count
+        }
         return derived
     }
 
@@ -109,6 +141,14 @@ struct ContentView: View {
             )) {
                 if let entry = selectedEntry {
                     AppDetailView(entry: entry)
+                }
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { selectedLocalApp != nil },
+                set: { if !$0 { selectedLocalApp = nil } }
+            )) {
+                if let app = selectedLocalApp {
+                    LocalInstalledDetailView(app: app)
                 }
             }
             .sheet(isPresented: $showingHistory) {
@@ -271,7 +311,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (80)")
+            Text("v2.0.0 (81)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -380,9 +420,10 @@ struct ContentView: View {
         guard tabs.count > 1 else { return }
         let index = tabs.firstIndex(of: selectedCategory) ?? 2
         let next = (index + (dx < 0 ? 1 : -1) + tabs.count) % tabs.count
-        withAnimation(.easeInOut(duration: 0.2)) {
-            selectedCategory = tabs[next]
-        }
+        // Instant switch: animating the assignment cross-faded old
+        // and new cards (ghosting). Chip-bar scroll still animates
+        // via onChange.
+        selectedCategory = tabs[next]
     }
 
     private func categoryChips(_ derived: Derived) -> some View {
@@ -462,16 +503,16 @@ struct ContentView: View {
                 Text(L10n.t("正在读取源…", "Loading sources…")).foregroundStyle(.secondary)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
-        } else if state.sourceURLs.isEmpty {
+        } else if state.sourceURLs.isEmpty && selectedCategory != Self.installedCategory {
             emptyState(
                 icon: "tray",
                 title: L10n.t("没有找到源", "No Sources Found"),
                 message: L10n.t("还没有添加源。点右上角菜单「管理源」添加源 URL。", "No sources yet. Use Manage Sources in the top-right menu to add a source URL."))
-        } else if derived.filtered.isEmpty && selectedCategory != nil {
+        } else if derived.filtered.isEmpty && derived.localInstalled.isEmpty && selectedCategory != nil {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
                 .contentShape(Rectangle())
-        } else if derived.filtered.isEmpty {
+        } else if derived.filtered.isEmpty && derived.localInstalled.isEmpty {
             emptyState(
                 icon: "magnifyingglass",
                 title: onlyUpdates ? L10n.t("没有可更新的 App", "No Updates Available") : L10n.t("没有符合条件的 App", "No Matching Apps"),
@@ -515,6 +556,9 @@ struct ContentView: View {
                                     }
                                 }
                             }
+                    }
+                    ForEach(derived.localInstalled, id: \.bundlePath) { app in
+                        LocalInstalledCard(app: app) { selectedLocalApp = app }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -1093,5 +1137,165 @@ struct ManageSourcesView: View {
         errorMessage = nil
         newURL = ""
         Task { await state.addManualSource(url) }
+    }
+}
+
+
+// MARK: - Local-only installed apps (not in any source)
+
+enum LocalAppIcon {
+    private static let cache = NSCache<NSString, UIImage>()
+    static func image(bundlePath: String) -> UIImage? {
+        if let hit = cache.object(forKey: bundlePath as NSString) { return hit }
+        guard !bundlePath.isEmpty,
+              let plist = NSDictionary(contentsOfFile: bundlePath + "/Info.plist")
+        else { return nil }
+        var names: [String] = []
+        if let icons = plist["CFBundleIcons"] as? [String: Any],
+           let primary = icons["CFBundlePrimaryIcon"] as? [String: Any],
+           let files = primary["CFBundleIconFiles"] as? [String] {
+            names = files
+        }
+        if names.isEmpty, let file = plist["CFBundleIconFile"] as? String {
+            names = [file]
+        }
+        // Prefer the largest variant present on disk.
+        var best: UIImage?
+        var bestArea: CGFloat = 0
+        for name in names {
+            for suffix in ["@3x.png", "@2x.png", ".png", ""] {
+                let path = bundlePath + "/" + name + suffix
+                if let image = UIImage(contentsOfFile: path) {
+                    let area = image.size.width * image.size.height
+                    if area > bestArea { best = image; bestArea = area }
+                    break
+                }
+            }
+        }
+        if let best { cache.setObject(best, forKey: bundlePath as NSString) }
+        return best
+    }
+}
+
+struct LocalAppIconView: View {
+    let app: InstalledApp
+    var size: CGFloat = 64
+    var body: some View {
+        Group {
+            if let image = LocalAppIcon.image(bundlePath: app.bundlePath) {
+                Image(uiImage: image).resizable().scaledToFill()
+            } else {
+                ZStack {
+                    Color.secondary.opacity(0.15)
+                    Image(systemName: "app").font(.title3).foregroundStyle(.secondary)
+                }
+            }
+        }
+        .frame(width: size, height: size)
+        .clipShape(RoundedRectangle(cornerRadius: size * 0.22))
+        .overlay(RoundedRectangle(cornerRadius: size * 0.22)
+            .stroke(Color.primary.opacity(0.08), lineWidth: 1))
+    }
+}
+
+struct LocalInstalledCard: View {
+    let app: InstalledApp
+    var onOpen: () -> Void
+    private var versionText: String? {
+        guard let version = app.version, !version.isEmpty else { return nil }
+        if let build = app.buildVersion, !build.isEmpty, build != version {
+            return "v\(version) (\(build))"
+        }
+        return "v\(version)"
+    }
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                LocalAppIconView(app: app, size: 64)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(app.name).font(.headline).lineLimit(1)
+                    Text(app.bundleIdentifier)
+                        .font(.subheadline).foregroundStyle(.secondary).lineLimit(1)
+                }
+                Spacer(minLength: 8)
+                if let versionText {
+                    Text(versionText)
+                        .font(.caption).fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10).padding(.vertical, 5)
+                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                }
+            }
+            Text(L10n.t("本地安装 · 未在源中", "Local install · Not in sources"))
+                .font(.caption).foregroundStyle(.secondary)
+        }
+        .padding(14)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 20)
+            .fill(Color(.secondarySystemGroupedBackground))
+            .overlay(RoundedRectangle(cornerRadius: 20)
+                .stroke(Color.primary.opacity(0.06), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04), radius: 8, x: 0, y: 2))
+        .contentShape(RoundedRectangle(cornerRadius: 20))
+        .onTapGesture { onOpen() }
+    }
+}
+
+struct LocalInstalledDetailView: View {
+    let app: InstalledApp
+    @State private var bundleSize: String?
+    var body: some View {
+        List {
+            Section {
+                HStack(spacing: 16) {
+                    LocalAppIconView(app: app, size: 72)
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text(app.name).font(.title3).fontWeight(.semibold)
+                        Text(L10n.t("本地安装 · 未在源中", "Local install · Not in sources"))
+                            .font(.subheadline).foregroundStyle(.secondary)
+                    }
+                }
+                .padding(.vertical, 4)
+            }
+            Section {
+                row(L10n.t("Bundle ID", "Bundle ID"), app.bundleIdentifier)
+                if let version = app.version, !version.isEmpty {
+                    row(L10n.t("版本", "Version"), version)
+                }
+                if let build = app.buildVersion, !build.isEmpty {
+                    row(L10n.t("构建号", "Build"), build)
+                }
+                if let bundleSize {
+                    row(L10n.t("应用包大小", "Bundle Size"), bundleSize)
+                }
+                if !app.bundlePath.isEmpty {
+                    row(L10n.t("安装路径", "Bundle Path"), app.bundlePath)
+                }
+            }
+        }
+        .navigationTitle(app.name)
+        .navigationBarTitleDisplayMode(.inline)
+        .task {
+            let path = app.bundlePath
+            bundleSize = await Task.detached(priority: .utility) {
+                Self.formattedBundleSize(path: path)
+            }.value
+        }
+    }
+    private func row(_ title: String, _ value: String) -> some View {
+        LabeledContent { Text(value).multilineTextAlignment(.trailing) } label: { Text(title) }
+    }
+    private static func formattedBundleSize(path: String) -> String? {
+        guard !path.isEmpty,
+              let enumerator = FileManager.default.enumerator(atPath: path)
+        else { return nil }
+        var total: Int64 = 0
+        for case let file as String in enumerator {
+            let attrs = try? FileManager.default.attributesOfItem(
+                atPath: path + "/" + file)
+            total += (attrs?[.size] as? NSNumber)?.int64Value ?? 0
+        }
+        guard total > 0 else { return nil }
+        return ByteCountFormatter.string(fromByteCount: total, countStyle: .file)
     }
 }

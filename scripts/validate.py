@@ -13,7 +13,7 @@ def check(condition, message):
 
 text = (ROOT / "project.yml").read_text(encoding="utf-8")
 check('MARKETING_VERSION: "2.0.0"' in text, "version is 2.0.0")
-check('CURRENT_PROJECT_VERSION: "80"' in text, "build number is 80")
+check('CURRENT_PROJECT_VERSION: "81"' in text, "build number is 81")
 check("library.dynamic" in text and "type: application" not in text,
       "dylib-only target")
 check("com.jhon.sourcesplus" in text, "bundle id renamed")
