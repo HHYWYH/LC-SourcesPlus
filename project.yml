@@ -47,4 +47,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-# build 86
+# build 86 prerelease
