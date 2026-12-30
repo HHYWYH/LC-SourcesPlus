@@ -15,14 +15,16 @@ final class SilentInstall {
         let bundleIdentifier: String
         let expectedPath: String
         let model: AnyObject
-        let deadline: Date
+        var deadline: Date
         var autoChosen = false
         var userSwitchedTab = false
-        var modelCountAtArm = 0
+        /// Models present when armed (held to keep identity valid).
+        var before: [AnyObject] = []
     }
 
     private var armed: Armed?
     private var coverWindow: UIWindow?
+    private var coverShownAt = Date()
     private weak var coverStack: UIStackView?
     private weak var coverRing: CAShapeLayer?
     private weak var coverArc: CALayer?
@@ -85,7 +87,7 @@ final class SilentInstall {
             // Sources+ once the model appears.
             armed = Armed(bundleIdentifier: bundleID, expectedPath: "",
                           model: NSObject(),
-                          deadline: Date().addingTimeInterval(90),
+                          deadline: Date().addingTimeInterval(300),
                           autoChosen: true)
         } else {
             guard copies.count == 1, let model = copies.first,
@@ -95,7 +97,7 @@ final class SilentInstall {
                           model: model,
                           deadline: Date().addingTimeInterval(90))
         }
-        armed?.modelCountAtArm = Self.allModels().count
+        armed?.before = Self.allModels()
         selectTab("apps")
         startPolling()
     }
@@ -132,6 +134,8 @@ final class SilentInstall {
             return
         }
         current.autoChosen = true
+        // Signing a large app can take minutes.
+        current.deadline = Date().addingTimeInterval(300)
         armed = current
         typealias Handler = @convention(block) (UIAlertAction) -> Void
         // Let the alert finish presenting before choosing.
@@ -167,11 +171,13 @@ final class SilentInstall {
             // Source metadata can carry a wrong bundle ID; any newly
             // appearing app also counts as completion.
             let models = Self.allModels()
+            let added = models.filter { model in
+                !current.before.contains { $0 === model }
+            }
             replacement = models.first {
                 Self.bundleIdentifier(of: $0)?.lowercased()
                     == current.bundleIdentifier.lowercased()
-            } ?? (models.count > current.modelCountAtArm
-                  ? models.last : nil)
+            } ?? (added.count == 1 ? added.first : nil)
         } else {
             replacement = Self.allModels().first {
                 Self.relativeBundlePath(of: $0) == current.expectedPath
@@ -337,9 +343,23 @@ final class SilentInstall {
         coverRing = ring
         coverArc = arcBox
         coverStatus = status
+        vc.view.addGestureRecognizer(UITapGestureRecognizer(
+            target: self, action: #selector(coverTapped)))
+        coverShownAt = Date()
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            [weak self, weak window, weak status] in
+            guard let window, self?.coverWindow === window else { return }
+            status?.text = L10n.t("仍在安装，点按可隐藏",
+                                  "Still installing, tap to hide")
+        }
         window.rootViewController = vc
         window.isHidden = false
         coverWindow = window
+    }
+
+    /// Escape hatch: the install and auto-return carry on.
+    @objc private func coverTapped() {
+        if Date().timeIntervalSince(coverShownAt) >= 8 { hideCover() }
     }
 
     private func hideCover() {

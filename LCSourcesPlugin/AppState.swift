@@ -135,14 +135,16 @@ final class AppState: ObservableObject {
     /// (republishing equal entries re-rendered every card and froze
     /// scrolling) and keeps `updateCount` in sync.
     private func assignEntries(_ newEntries: [AppEntry]) {
-        // Clear ready files for apps already at the latest
-        // version (installed via an earlier handoff), so their
-        // buttons do not linger on 安装 until expiry.
-        for entry in newEntries where entry.isInstalled && entry.updateInfo == nil {
-            if case .ready = DownloadManager.shared.phase(
-                for: entry.app.bundleIdentifier) {
-                DownloadManager.shared.clearReady(entry.app.bundleIdentifier)
-            }
+        // An update that just landed makes its ready file stale.
+        // Reinstalls and downgrades keep theirs.
+        let wasOutdated = Set(entries.filter { $0.updateInfo != nil }
+            .map(\.app.bundleIdentifier))
+        let stillOutdated = Set(newEntries.filter { $0.updateInfo != nil }
+            .map(\.app.bundleIdentifier))
+        for entry in newEntries where entry.isInstalled
+            && wasOutdated.contains(entry.app.bundleIdentifier)
+            && !stillOutdated.contains(entry.app.bundleIdentifier) {
+            DownloadManager.shared.clearReady(entry.app.bundleIdentifier)
         }
         guard newEntries != entries else { return }
         entries = newEntries
