@@ -97,7 +97,7 @@ struct ContentView: View {
         // Installed apps not matched to any source entry (respecting
         // learned aliases) still show in the Installed category,
         // even with no sources at all.
-        if selectedCategory == Self.installedCategory, !onlyUpdates,
+        if !onlyUpdates,
            selectedSource == nil {
             var matched = Set<String>()
             for entry in state.entries {
@@ -557,7 +557,7 @@ struct ContentView: View {
                                 }
                             }
                     }
-                    ForEach(derived.localInstalled, id: \.bundlePath) { app in
+                    ForEach(selectedCategory == Self.installedCategory ? derived.localInstalled : [], id: \.bundlePath) { app in
                         LocalInstalledCard(app: app) { selectedLocalApp = app }
                     }
                 }
