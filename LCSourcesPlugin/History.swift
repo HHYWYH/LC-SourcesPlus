@@ -1083,9 +1083,19 @@ struct HistoryView: View {
             defer { if accessing { url.stopAccessingSecurityScopedResource() } }
             do {
                 let counts = try history.importData(Data(contentsOf: url))
-                alertMessage = L10n.t(
-                    "已导入 \(counts.sources) 个源、\(counts.apps) 条安装记录。可点「一键添加全部历史源」和「一键逐个重装未安装」恢复。",
-                    "Imported \(counts.sources) sources and \(counts.apps) install records. Use \"Add All History Sources\" and \"Reinstall Missing\" to restore.")
+                // Importing a backup means restoring: add all history
+                // sources right away instead of a second manual tap.
+                addingSources = true
+                Task { @MainActor in
+                    let before = state.managedSourceURLs.count
+                    let urls = history.sources.compactMap { URL(string: $0.url) }
+                    await state.addSourcesBatch(urls)
+                    let added = state.managedSourceURLs.count - before
+                    addingSources = false
+                    alertMessage = L10n.t(
+                        "已导入 \(counts.sources) 个源、\(counts.apps) 条安装记录，已自动添加 \(added) 个源。可点「一键逐个重装未安装」恢复应用。",
+                        "Imported \(counts.sources) sources and \(counts.apps) install records; \(added) sources added automatically. Use \"Reinstall Missing\" to restore apps.")
+                }
             } catch {
                 alertMessage = L10n.t("导入失败：\(error.localizedDescription)",
                                       "Import failed: \(error.localizedDescription)")
