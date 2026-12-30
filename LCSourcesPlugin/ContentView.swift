@@ -271,7 +271,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (77)")
+            Text("v2.0.0 (78)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -1006,6 +1006,7 @@ struct ManageSourcesView: View {
     @Environment(\.dismiss) private var dismiss
     @State private var newURL = ""
     @State private var errorMessage: String?
+    @State private var importMessage: String?
 
     var body: some View {
         NavigationStack {
@@ -1021,6 +1022,17 @@ struct ManageSourcesView: View {
                     }
                     if let errorMessage {
                         Text(errorMessage).foregroundStyle(.red).font(.footnote)
+                    }
+                    Button(L10n.t("从 LC 原生源导入", "Import from LiveContainer Sources")) {
+                        Task {
+                            let added = await state.importNativeSources()
+                            importMessage = added > 0
+                                ? L10n.t("已导入 \(added) 个源", "Imported \(added) source(s)")
+                                : L10n.t("没有新的源，已经是最新", "No new sources; already up to date")
+                        }
+                    }
+                    if let importMessage {
+                        Text(importMessage).foregroundStyle(.secondary).font(.footnote)
                     }
                 }
                 Section(L10n.t("我的源", "My Sources")) {

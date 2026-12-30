@@ -583,6 +583,24 @@ final class AppState: ObservableObject {
 
     var managedSourceURLs: [URL] { LiveContainerDiscovery.managedSourceURLs }
 
+    /// Merge LiveContainer's native source list into the managed
+    /// list, deduped by normalized URL. Returns how many were added.
+    func importNativeSources() async -> Int {
+        let native = LiveContainerDiscovery.hostSourceURLs() ?? []
+        var managed = LiveContainerDiscovery.managedSourceURLs
+        var added = 0
+        for url in native where !SourceURLNormalizer.contains(managed, url) {
+            HistoryStore.shared.noteSourceExplicitlyAdded(url)
+            managed.append(url)
+            added += 1
+        }
+        if added > 0 {
+            LiveContainerDiscovery.managedSourceURLs = managed
+            await load()
+        }
+        return added
+    }
+
     func setSourceEnabled(_ url: URL, enabled: Bool) async {
         var disabled = LiveContainerDiscovery.disabledSourceURLs
         if enabled { disabled.remove(url.absoluteString) }
