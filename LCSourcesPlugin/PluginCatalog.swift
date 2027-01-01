@@ -31,6 +31,9 @@ struct CatalogPlugin: Identifiable, Equatable {
     /// Star count baked into catalog.json at generation time;
     /// nil until the catalog workflow fills it.
     let stars: Int?
+    /// Approved asset size in bytes, baked into catalog.json
+    /// at generation time; nil on older catalogs.
+    let size: Int?
 
     var localizedDescription: String? {
         let text = L10n.t(descriptionZh ?? descriptionEn ?? "",
@@ -96,7 +99,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=113"
+    static let embeddedBuild = "LCPluginBuild=114"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -536,7 +539,8 @@ final class PluginCatalogStore: ObservableObject {
                 approvedSHA256: approved["sha256"] as? String,
                 dataPaths: (raw["dataPaths"] as? [String] ?? [])
                     .filter(PluginCatalogStore.isSafeDataPath),
-                stars: raw["stars"] as? Int)
+                stars: raw["stars"] as? Int,
+                size: (raw["size"] as? Int).flatMap { $0 > 0 ? $0 : nil })
         }
     }
 
@@ -768,9 +772,13 @@ struct PluginCatalogView: View {
             sorted = filtered.sorted {
                 ($0.stars ?? -1) > ($1.stars ?? -1)
             }
-        case .name, .size:
-            // Catalog carries no asset size; name order is the
-            // closest deterministic fallback for size.
+        case .size:
+            // Largest first, matching the IPA size sort;
+            // entries without a catalog size go last.
+            sorted = filtered.sorted {
+                ($0.size ?? -1) > ($1.size ?? -1)
+            }
+        case .name:
             sorted = filtered.sorted {
                 $0.name.localizedCaseInsensitiveCompare($1.name)
                     == .orderedAscending

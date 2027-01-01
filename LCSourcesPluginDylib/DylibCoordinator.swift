@@ -30,6 +30,7 @@ final class SourcesPlusCoordinator {
     private weak var hostingController: SourcesPlusHostingController?
     private var updateCountCancellable: AnyCancellable?
     private var didInitialLoad = false
+    private var badgeColorRetry: Task<Void, Never>?
 
     private init() {}
 
@@ -94,6 +95,10 @@ final class SourcesPlusCoordinator {
             refreshOnEnter()
         } else {
             refreshBadgeIfStale()
+            applyBadge(count: AppState.shared.updateCount
+                + PluginCatalogStore.shared.pluginUpdateCount,
+                hasPluginUpdate:
+                    PluginCatalogStore.shared.pluginUpdateCount > 0)
         }
     }
 
@@ -135,12 +140,42 @@ final class SourcesPlusCoordinator {
             }
         }
         // The official API only carries the badge text, so set
-        // the colour on the tab item itself afterwards. If the
-        // tab bar is not reachable yet (badge set from the
-        // constructor before any window exists), onWillAppear
-        // re-applies and colours it then.
-        for item in ownTabItems() {
+        // the colour on the tab item itself afterwards. Also
+        // colour our hosting controller's own tab item, which
+        // exists before the host puts it in a tab bar.
+        hostingController?.tabBarItem.badgeColor = color
+        let items = ownTabItems()
+        for item in items {
             item.badgeColor = color
+        }
+        if items.isEmpty {
+            // Cold start: badge set from the constructor before
+            // any window/tab bar exists, so it would show the
+            // default red until the tab is opened. Retry until
+            // the tab item is reachable (bounded), re-checking
+            // the current counts each time so a stale colour
+            // never sticks.
+            badgeColorRetry?.cancel()
+            badgeColorRetry = Task { [weak self] in
+                for _ in 0..<40 {
+                    try? await Task.sleep(nanoseconds: 250_000_000)
+                    guard let self, !Task.isCancelled else { return }
+                    let items = self.ownTabItems()
+                    if !items.isEmpty {
+                        let pluginCount =
+                            PluginCatalogStore.shared.pluginUpdateCount
+                        let color: UIColor = pluginCount > 0
+                            ? .systemOrange : .systemRed
+                        self.hostingController?.tabBarItem
+                            .badgeColor = color
+                        for item in items { item.badgeColor = color }
+                        return
+                    }
+                }
+            }
+        } else {
+            badgeColorRetry?.cancel()
+            badgeColorRetry = nil
         }
     }
 
