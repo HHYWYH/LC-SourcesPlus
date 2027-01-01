@@ -338,7 +338,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (106)")
+            Text("v2.0.0 (107)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -780,31 +780,33 @@ struct AppCard: View, Equatable {
                                 .background(Color.red, in: Capsule())
                         }
                     }
-                    HStack(spacing: 6) {
-                        if let developer = entry.app.developerName, !developer.isEmpty {
-                            Text(developer)
-                                .lineLimit(1)
-                        }
-                        if let stars {
-                            HStack(spacing: 3) {
-                                Image(systemName: "star.fill")
-                                    .foregroundStyle(RepoStars.starColor)
-                                Text(RepoStars.format(stars))
-                            }
-                        }
+                    if let developer = entry.app.developerName, !developer.isEmpty {
+                        Text(developer)
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
                     }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
-                if let version = displayVersion {
-                    Text("v\(version)")
-                        .font(.caption)
-                        .fontWeight(.semibold)
+                VStack(alignment: .trailing, spacing: 4) {
+                    if let version = displayVersion {
+                        Text("v\(version)")
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.secondary)
+                            .padding(.horizontal, 10)
+                            .padding(.vertical, 5)
+                            .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
+                    if let stars {
+                        HStack(spacing: 3) {
+                            Image(systemName: "star.fill")
+                                .foregroundStyle(RepoStars.starColor)
+                            Text(RepoStars.format(stars))
+                        }
+                        .font(.subheadline)
                         .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.secondary.opacity(0.12), in: Capsule())
+                    }
                 }
             }
 

@@ -96,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=106"
+    static let embeddedBuild = "LCPluginBuild=107"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -1001,31 +1001,33 @@ struct PluginCard: View {
                                             in: Capsule())
                         }
                     }
-                    HStack(spacing: 6) {
-                        Text(plugin.author)
-                            .lineLimit(1)
-                        if let count = plugin.stars
-                            ?? repoStars.stars[plugin.repo] {
-                            HStack(spacing: 3) {
-                                Image(systemName: "star.fill")
-                                    .foregroundStyle(RepoStars.starColor)
-                                Text(RepoStars.format(count))
-                            }
-                        }
-                    }
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .onAppear { repoStars.request(plugin.repo) }
+                    Text(plugin.author)
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
                 }
                 Spacer(minLength: 8)
-                Text("v\(plugin.approvedVersion)")
-                    .font(.caption)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(.secondary)
-                    .padding(.horizontal, 10)
-                    .padding(.vertical, 5)
-                    .background(Color.secondary.opacity(0.12),
-                                in: Capsule())
+                VStack(alignment: .trailing, spacing: 4) {
+                    Text("v\(plugin.approvedVersion)")
+                        .font(.caption)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.secondary)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 5)
+                        .background(Color.secondary.opacity(0.12),
+                                    in: Capsule())
+                    if let count = plugin.stars
+                        ?? repoStars.stars[plugin.repo] {
+                        HStack(spacing: 3) {
+                            Image(systemName: "star.fill")
+                                .foregroundStyle(RepoStars.starColor)
+                            Text(RepoStars.format(count))
+                        }
+                        .font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    }
+                }
+                .onAppear { repoStars.request(plugin.repo) }
             }
             if let description = plugin.localizedDescription {
                 Text(description)
