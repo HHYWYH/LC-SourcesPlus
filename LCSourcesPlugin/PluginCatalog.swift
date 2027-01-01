@@ -96,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=111"
+    static let embeddedBuild = "LCPluginBuild=112"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -408,6 +408,7 @@ final class PluginCatalogStore: ObservableObject {
     }
 
     private var hasLoaded = false
+    private var lastCatalogRefresh: Date?
 
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
@@ -420,6 +421,17 @@ final class PluginCatalogStore: ObservableObject {
             refreshInstallStates()
         }
         await refresh()
+    }
+
+    /// Automatic refresh on tab entry, throttled to once per
+    /// 10 minutes. Force-bypasses the CDN cache like a manual
+    /// refresh so newly recorded catalog entries appear
+    /// without waiting for the CDN TTL.
+    func refreshIfStale() async {
+        guard pluginSourceEnabled else { return }
+        if let last = lastCatalogRefresh,
+           Date().timeIntervalSince(last) < 10 * 60 { return }
+        await refresh(force: true)
     }
 
     /// Manual refresh bypasses both the local cache and the
@@ -456,6 +468,7 @@ final class PluginCatalogStore: ObservableObject {
                 return
             }
             plugins = parsed
+            lastCatalogRefresh = Date()
             usingCache = false
             loadFailed = false
             AppDefaults.store.set(data, forKey: Self.cacheKey)

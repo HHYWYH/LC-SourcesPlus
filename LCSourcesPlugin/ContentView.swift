@@ -346,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (111)")
+            Text("v2.0.0 (112)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -1448,7 +1448,7 @@ struct LocalInstalledDetailView: View {
     private func row(_ title: String, _ value: String) -> some View {
         LabeledContent { Text(value).multilineTextAlignment(.trailing) } label: { Text(title) }
     }
-    private static func formattedBundleSize(path: String) -> String? {
+    private nonisolated static func formattedBundleSize(path: String) -> String? {
         guard !path.isEmpty,
               let enumerator = FileManager.default.enumerator(atPath: path)
         else { return nil }
