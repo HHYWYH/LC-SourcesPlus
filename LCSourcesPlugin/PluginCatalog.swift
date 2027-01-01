@@ -96,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=107"
+    static let embeddedBuild = "LCPluginBuild=108"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -415,18 +415,37 @@ final class PluginCatalogStore: ObservableObject {
         await refresh()
     }
 
-    func refresh() async {
+    /// Manual refresh bypasses both the local cache and the
+    /// raw.githubusercontent CDN cache (max-age ~5 min), which
+    /// reloadIgnoringLocalCacheData alone does not defeat: a
+    /// timestamp query makes the CDN treat it as a new URL.
+    /// Automatic loads keep the plain URL. On failure the
+    /// previous list stays and usingCache shows the notice.
+    func refresh(force: Bool = false) async {
         isLoading = true
         defer { isLoading = false }
         do {
-            var request = URLRequest(url: Self.catalogURL)
+            var url = Self.catalogURL
+            if force {
+                var comps = URLComponents(url: url,
+                                          resolvingAgainstBaseURL: false)
+                comps?.queryItems = [URLQueryItem(
+                    name: "t",
+                    value: String(Int(Date().timeIntervalSince1970)))]
+                if let bust = comps?.url { url = bust }
+            }
+            var request = URLRequest(url: url)
             request.cachePolicy = .reloadIgnoringLocalCacheData
+            if force {
+                request.setValue("no-cache", forHTTPHeaderField: "Cache-Control")
+            }
             request.timeoutInterval = 20
             let (data, response) = try await URLSession.shared.data(for: request)
             guard let http = response as? HTTPURLResponse,
                   (200..<300).contains(http.statusCode),
                   let parsed = Self.parse(data) else {
                 loadFailed = plugins.isEmpty
+                usingCache = !plugins.isEmpty
                 return
             }
             plugins = parsed
@@ -436,6 +455,7 @@ final class PluginCatalogStore: ObservableObject {
             refreshInstallStates()
         } catch {
             loadFailed = plugins.isEmpty
+            usingCache = !plugins.isEmpty
         }
     }
 
@@ -675,7 +695,7 @@ struct PluginCatalogView: View {
                         .font(.subheadline).foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
                     Button(L10n.t("重试", "Retry")) {
-                        Task { await store.refresh() }
+                        Task { await store.refresh(force: true) }
                     }
                     .buttonStyle(.bordered)
                 }
@@ -704,7 +724,7 @@ struct PluginCatalogView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
-                .refreshable { await store.refresh() }
+                .refreshable { await store.refresh(force: true) }
                 .overlay(alignment: .bottom) {
                     if store.usingCache {
                         Text(L10n.t("目录更新失败，显示本地缓存",

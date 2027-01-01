@@ -338,14 +338,18 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (107)")
+            Text("v2.0.0 (108)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
             Image(systemName: "plus.circle")
         }
         Button {
-            Task { await state.load(forceNetwork: true) }
+            Task {
+                async let apps: Void = state.load(forceNetwork: true)
+                async let catalog: Void = pluginStore.refresh(force: true)
+                _ = await (apps, catalog)
+            }
         } label: {
             Image(systemName: "arrow.clockwise")
         }
@@ -621,7 +625,11 @@ struct ContentView: View {
                 .padding(.horizontal, 16)
                 .padding(.vertical, 12)
             }
-            .refreshable { await state.load(forceNetwork: true) }
+            .refreshable {
+                async let apps: Void = state.load(forceNetwork: true)
+                async let catalog: Void = pluginStore.refresh(force: true)
+                _ = await (apps, catalog)
+            }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
                     .onChanged { _ in dismissKeyboardIfSearchEmpty() }
