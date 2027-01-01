@@ -11,13 +11,26 @@ def check(condition, message):
     if not condition:
         failures.append(message)
 
+import re
+
 text = (ROOT / "project.yml").read_text(encoding="utf-8")
-check('MARKETING_VERSION: "2.1.0"' in text, "version is 2.1.0")
-check('CURRENT_PROJECT_VERSION: "6"' in text, "build number is 6")
+# Single source of truth: project.yml. Everything else must match it.
+version_m = re.search(r'MARKETING_VERSION:\s*"([^"]+)"', text)
+build_m = re.search(r'CURRENT_PROJECT_VERSION:\s*"([^"]+)"', text)
+check(version_m is not None, "MARKETING_VERSION present in project.yml")
+check(build_m is not None, "CURRENT_PROJECT_VERSION present in project.yml")
+VERSION = version_m.group(1) if version_m else ""
+BUILD = build_m.group(1) if build_m else ""
 catalog = (ROOT / "LCSourcesPlugin" / "PluginCatalog.swift").read_text(
     encoding="utf-8")
-check('LCPluginVersion=2.1.0' in catalog, "version marker embedded")
-check('LCPluginBuild=6' in catalog, "build marker embedded")
+check(f'LCPluginVersion={VERSION}' in catalog,
+      f"version marker matches project.yml ({VERSION})")
+check(f'LCPluginBuild={BUILD}' in catalog,
+      f"build marker matches project.yml ({BUILD})")
+content = (ROOT / "LCSourcesPlugin" / "ContentView.swift").read_text(
+    encoding="utf-8")
+menu = f"v{VERSION} ({BUILD})" if BUILD not in ("", "0") else f"v{VERSION}"
+check(menu in content, f"menu version matches project.yml ({menu})")
 check('PluginOneTapImportEnabled' in catalog,
       "one-tap import opt-in present")
 check('PluginSourceEnabled' in catalog
@@ -30,7 +43,7 @@ check("-Wl,-adhoc_codesign" in text, "signature space reserved")
 
 bootstrap = (ROOT / "LCSourcesPluginDylib" / "DylibBootstrap.m").read_text(encoding="utf-8")
 coordinator = (ROOT / "LCSourcesPluginDylib" / "DylibCoordinator.swift").read_text(encoding="utf-8")
-check('LCPluginVersion=2.1.0' in bootstrap and 'LCPluginBuild=6' in bootstrap,
+check(f'LCPluginVersion={VERSION}' in bootstrap and f'LCPluginBuild={BUILD}' in bootstrap,
       "used C-string markers embedded")
 check("UIAddOns" in bootstrap and "sourcesplus" in bootstrap,
       "add-on registration present")

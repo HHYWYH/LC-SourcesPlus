@@ -110,7 +110,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=6"
+    static let embeddedBuild = "LCPluginBuild=7"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -176,6 +176,30 @@ enum PluginInstallState: Equatable {
 
 @MainActor
 final class PluginCatalogStore: ObservableObject {
+    // Scan caches keyed by path|size|mtime so refreshInstallStates
+    // does not re-parse every dylib on the main thread each time.
+    private var uuidCache: [String: Set<String>] = [:]
+    private var markerCache: [String: (version: String, build: String?)?] = [:]
+
+    private func scanKey(_ url: URL) -> String {
+        let v = try? url.resourceValues(
+            forKeys: [.fileSizeKey, .contentModificationDateKey])
+        return "\(url.path)|\(v?.fileSize ?? 0)|\(v?.contentModificationDate?.timeIntervalSince1970 ?? 0)"
+    }
+    private func cachedUUIDs(_ url: URL) -> Set<String> {
+        let key = scanKey(url)
+        if let hit = uuidCache[key] { return hit }
+        let value = MachOUUIDs.read(at: url)
+        uuidCache[key] = value
+        return value
+    }
+    private func cachedMarker(_ url: URL) -> (version: String, build: String?)? {
+        let key = scanKey(url)
+        if let hit = markerCache[key] { return hit }
+        let value = PluginVersionMarker.read(at: url)
+        markerCache[key] = value
+        return value
+    }
     static let shared = PluginCatalogStore()
     static let catalogURL = URL(
         string: "https://raw.githubusercontent.com/HHYWYH/LC-Dylib-Catalog/main/catalog.json")!
@@ -572,7 +596,7 @@ final class PluginCatalogStore: ObservableObject {
                at: addOns, includingPropertiesForKeys: nil) {
             for file in files where file.pathExtension == "dylib" {
                 uuidsByFileName[file.lastPathComponent] =
-                    MachOUUIDs.read(at: file)
+                    cachedUUIDs(file)
                 urlByFileName[file.lastPathComponent] = file
             }
         }
@@ -587,7 +611,7 @@ final class PluginCatalogStore: ObservableObject {
                 states[plugin.id] =
                     .installedApproved(version: plugin.approvedVersion)
             } else if let url = urlByFileName[plugin.installName],
-                      let marker = PluginVersionMarker.read(at: url) {
+                      let marker = cachedMarker(url) {
                 // Marker is display-only; badge/update logic
                 // below still relies on install records.
                 states[plugin.id] = .installedMarked(

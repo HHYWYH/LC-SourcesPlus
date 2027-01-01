@@ -179,24 +179,33 @@ final class PluginImportController: ObservableObject {
         toBackUp.append(destination)
         toBackUp.append(contentsOf: store.duplicateFiles(of: plugin))
         var seen = Set<String>()
-        for old in toBackUp where seen.insert(old.path).inserted {
-            guard FileManager.default.fileExists(atPath: old.path) else {
-                continue
-            }
-            let backup = backups.appendingPathComponent(
-                old.lastPathComponent + ".bak")
-            try? FileManager.default.removeItem(at: backup)
-            try FileManager.default.moveItem(at: old, to: backup)
-        }
-        // Atomic move-in under the fixed installName.
+        // Roll back on any failure after backing up: a failed
+        // update must never leave the plugin missing from the
+        // load directory.
+        var moved: [(from: URL, to: URL)] = []
         let tempDestination = addOns.appendingPathComponent(
             ".\(plugin.installName).tmp-\(UUID().uuidString)")
-        try FileManager.default.copyItem(at: staged, to: tempDestination)
         do {
+            for old in toBackUp where seen.insert(old.path).inserted {
+                guard FileManager.default.fileExists(atPath: old.path) else {
+                    continue
+                }
+                let backup = backups.appendingPathComponent(
+                    old.lastPathComponent + ".bak")
+                try? FileManager.default.removeItem(at: backup)
+                try FileManager.default.moveItem(at: old, to: backup)
+                moved.append((old, backup))
+            }
+            // Atomic move-in under the fixed installName.
+            try FileManager.default.copyItem(at: staged,
+                                             to: tempDestination)
             try FileManager.default.moveItem(at: tempDestination,
                                              to: destination)
         } catch {
             try? FileManager.default.removeItem(at: tempDestination)
+            for m in moved.reversed() {
+                try? FileManager.default.moveItem(at: m.to, to: m.from)
+            }
             throw error
         }
         store.saveInstallRecord(
