@@ -110,7 +110,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=5"
+    static let embeddedBuild = "LCPluginBuild=6"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -608,19 +608,23 @@ final class PluginCatalogStore: ObservableObject {
 
     // MARK: Plugin update ignoring (shared menu with IPA side)
 
-    /// Raw update check, ignoring the ignore list. Two cases:
-    /// installed via us (record present) and catalog version
-    /// moved past it; or a same-name file is installed but its
-    /// version is unknown (no UUID match, no readable marker) —
-    /// prompt that a catalog version is available instead of
-    /// staying silent. Marker versions stay display-only.
+    /// Raw update check, ignoring the ignore list. A known
+    /// installed version (marker or import record) prompts
+    /// only when the catalog moved past it — same version
+    /// with no comparable build never prompts, even when the
+    /// UUID differs (e.g. a test build of the same version).
+    /// A truly unknown version (no UUID match, no marker, no
+    /// record) still prompts that a catalog version exists.
     func hasRawUpdate(_ plugin: CatalogPlugin) -> Bool {
         guard pluginSourceEnabled,
               let state = installStates[plugin.id],
               state != .notInstalled else { return false }
         switch state {
         case .installedUnknownVersion:
-            return true
+            guard let record = installRecords[plugin.id]
+            else { return true }
+            return isNewer(plugin, thanVersion: record.version,
+                           build: record.build)
         case .installedApproved:
             return false
         case .installedMarked(let version, let build):
