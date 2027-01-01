@@ -346,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (115)")
+            Text("v2.1.0")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -792,7 +792,7 @@ struct AppCard: View, Equatable {
     private var displayVersion: String? {
         if showInstalledVersion, let installed = entry.installed,
            let version = installed.version, !version.isEmpty {
-            if let build = installed.buildVersion, !build.isEmpty, build != version {
+            if let build = installed.buildVersion, !build.isEmpty, build != version, build != "0" {
                 return "\(version) (\(build))"
             }
             return version
@@ -1377,7 +1377,7 @@ struct LocalInstalledCard: View {
     var onOpen: () -> Void
     private var versionText: String? {
         guard let version = app.version, !version.isEmpty else { return nil }
-        if let build = app.buildVersion, !build.isEmpty, build != version {
+        if let build = app.buildVersion, !build.isEmpty, build != version, build != "0" {
             return "v\(version) (\(build))"
         }
         return "v\(version)"

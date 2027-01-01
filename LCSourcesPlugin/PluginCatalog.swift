@@ -98,8 +98,8 @@ struct CatalogPlugin: Identifiable, Equatable {
 enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
-    static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=115"
+    static let embeddedVersion = "LCPluginVersion=2.1.0"
+    static let embeddedBuild = "LCPluginBuild=0"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -152,7 +152,7 @@ enum PluginInstallState: Equatable {
         case .installedApproved(let version):
             return L10n.t("已安装 v\(version)", "Installed v\(version)")
         case .installedMarked(let version, let build):
-            if let build, build != version {
+            if let build, build != version, build != "0" {
                 return L10n.t("已安装 v\(version) (\(build))",
                               "Installed v\(version) (\(build))")
             }

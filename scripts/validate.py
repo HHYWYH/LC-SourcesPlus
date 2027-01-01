@@ -12,12 +12,12 @@ def check(condition, message):
         failures.append(message)
 
 text = (ROOT / "project.yml").read_text(encoding="utf-8")
-check('MARKETING_VERSION: "2.0.0"' in text, "version is 2.0.0")
-check('CURRENT_PROJECT_VERSION: "115"' in text, "build number is 115")
+check('MARKETING_VERSION: "2.1.0"' in text, "version is 2.1.0")
+check('CURRENT_PROJECT_VERSION: "0"' in text, "build number is 0")
 catalog = (ROOT / "LCSourcesPlugin" / "PluginCatalog.swift").read_text(
     encoding="utf-8")
-check('LCPluginVersion=2.0.0' in catalog, "version marker embedded")
-check('LCPluginBuild=115' in catalog, "build marker embedded")
+check('LCPluginVersion=2.1.0' in catalog, "version marker embedded")
+check('LCPluginBuild=0' in catalog, "build marker embedded")
 check('PluginOneTapImportEnabled' in catalog,
       "one-tap import opt-in present")
 check('PluginSourceEnabled' in catalog

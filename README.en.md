@@ -2,7 +2,7 @@
 
 <p align="center">
   An independent source-management add-on for LiveContainer<br>
-  Card list · Category filters · Screenshot details · Update badges
+  Card list · Category filters · Plugin catalog · Update badges
 </p>
 
 <p align="center">
@@ -46,12 +46,15 @@
 ## Features
 
 - Independent source management: add, delete, enable/disable in Manage Sources; first launch imports LiveContainer's native source list, then the two lists are independent.
-- Browse apps from all sources with search, per-source and category filters, sorting, and "updates only"; swipe to cycle categories (Installed / Favorites / All / categories).
+- Browse apps from all sources with search, per-source and category filters, sorting, and "updates only"; swipe to cycle categories (Installed / Plugins / Favorites / All / categories).
 - App details: screenshots, description, latest release notes, version history, installed state.
 - Installed/update detection via LiveContainer's official add-on channel; tab badge, favorites, ignore a version, ignore all updates / clear all ignores.
 - Self-download install: progress ring on the button, tap to cancel, then hands off to LiveContainer's official install flow.
 - Silent Install (Experimental): when enabled in Advanced, updates auto-choose Replace and return to Sources+ when done. Off by default, with a risk warning.
 - History: past sources and installs, export/import backup, add all history sources, queued reinstall with a blue progress bar and cancel.
+- Plugin catalog: a Plugins tab listing LiveContainer plugin entries with details, release notes and update reminders (orange dot/badge for plugin updates, distinct from red for IPAs); ignore-update is shared with IPAs. The plugin source can be disabled in Manage Sources.
+- One-tap plugin import (Experimental, off by default, requires agreeing to the risk notice): UIAddOns plugins in the catalog can be downloaded, verified and imported directly; legacy-install plugins are display-only with a Release link. Uninstall with optional data-folder cleanup. **Risk notice**: plugins run inside the LiveContainer host process with the same privileges as the host; a malicious or defective plugin may cause crashes, data damage or privacy leaks. Check the plugin's source and author yourself before importing; whether to import is your own decision, at your own risk.
+- GitHub stars and sort-by-stars for plugins and IPAs; source JSON `stars`/`repoURL` fields are read first when present. Items with updates are pinned above sorting. Star counts and ordering are merely an arrangement of public data; they do not represent any recommendation or guarantee of safety.
 - UI follows system language (English / 中文）.
 
 ## Notes
