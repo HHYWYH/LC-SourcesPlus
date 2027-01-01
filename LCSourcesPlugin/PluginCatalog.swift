@@ -93,7 +93,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=100"
+    static let embeddedBuild = "LCPluginBuild=101"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -221,9 +221,10 @@ final class PluginCatalogStore: ObservableObject {
         }
     }
 
-    /// Uninstall records declared data folders here; they are
-    /// deleted on the next launch, when the plugin code is no
-    /// longer loaded and cannot recreate them.
+    /// Declared data folders the user chose to clean up after
+    /// uninstalling are recorded here and deleted on the next
+    /// launch, when the plugin code is no longer loaded and
+    /// cannot recreate them.
     private func runPendingDataCleanup() {
         guard let pending = AppDefaults.store.dictionary(
                 forKey: Self.pendingCleanupKey) as? [String: String],
@@ -251,7 +252,7 @@ final class PluginCatalogStore: ObservableObject {
         }
     }
 
-    private func scheduleDataCleanup(for plugin: CatalogPlugin) {
+    func scheduleDataCleanup(for plugin: CatalogPlugin) {
         let paths = plugin.dataPaths.filter(Self.isSafeDataPath)
         guard !paths.isEmpty else { return }
         var pending = AppDefaults.store.dictionary(
@@ -346,7 +347,8 @@ final class PluginCatalogStore: ObservableObject {
             persistRecords()
             removed = true
         }
-        scheduleDataCleanup(for: plugin)
+        // Data-folder cleanup is the user's choice, asked in
+        // the post-uninstall dialog; nothing is scheduled here.
         refreshInstallStates()
         return removed
     }
@@ -910,6 +912,7 @@ struct PluginDetailView: View {
     @State private var showingUninstall = false
     @State private var showingDone = false
     @State private var showingUninstalled = false
+    @State private var showingUninstallExit = false
     @State private var alertMessage: String?
     @State private var importLogText: String?
 
@@ -1036,7 +1039,11 @@ struct PluginDetailView: View {
             Button(L10n.t("取消", "Cancel"), role: .cancel) {}
             Button(L10n.t("卸载", "Uninstall"), role: .destructive) {
                 store.uninstall(plugin)
-                showingUninstalled = true
+                if plugin.dataPaths.isEmpty {
+                    showingUninstallExit = true
+                } else {
+                    showingUninstalled = true
+                }
             }
         } message: {
             Text(isSelf
@@ -1045,11 +1052,11 @@ struct PluginDetailView: View {
                 : L10n.t("将删除 \(plugin.installName) 及镜像副本和安装记录。正在运行的插件无法热卸载，彻底重启 LiveContainer 后才真正消失。",
                          "This deletes \(plugin.installName), any mirror copies and the install record. A running plugin cannot be hot-unloaded; fully restart LiveContainer for it to disappear.")
                 + (plugin.dataPaths.isEmpty ? "" : L10n.t(
-                    "\n\n重启后还将自动删除它的数据文件夹：\n"
+                    "\n\n卸载后会询问是否清理它的数据文件夹：\n"
                         + plugin.dataPaths
                             .map { "Documents/\($0)" }
                             .joined(separator: "\n"),
-                    "\n\nAfter restart its data folders will also be deleted:\n"
+                    "\n\nAfter uninstalling you will be asked whether to clean up its data folders:\n"
                         + plugin.dataPaths
                             .map { "Documents/\($0)" }
                             .joined(separator: "\n"))))
@@ -1062,15 +1069,35 @@ struct PluginDetailView: View {
             Text(L10n.t("已导入 \(plugin.name) v\(plugin.approvedVersion)。退出后重新打开 LiveContainer 生效。\n\n\(PluginPaths.rescueText)",
                         "Imported \(plugin.name) v\(plugin.approvedVersion). Exit and reopen LiveContainer to activate it.\n\n\(PluginPaths.rescueText)"))
         }
-        .alert(L10n.t("已卸载", "Uninstalled"),
+        .alert(L10n.t("已卸载，清理数据文件夹？",
+                      "Uninstalled. Clean Up Data Folders?"),
                isPresented: $showingUninstalled) {
+            Button(L10n.t("清理数据文件夹", "Clean Up Data"),
+                   role: .destructive) {
+                store.scheduleDataCleanup(for: plugin)
+                showUninstallExit()
+            }
+            Button(L10n.t("保留数据", "Keep Data"),
+                   role: .cancel) { showUninstallExit() }
+        } message: {
+            Text(L10n.t("插件文件已删除。它的数据文件夹还在：\n"
+                        + plugin.dataPaths
+                            .map { "Documents/\($0)" }
+                            .joined(separator: "\n")
+                        + "\n\n清理将在下次启动时删除这些文件夹，插件的配置、日志和下载内容（如三合一的 downloads）会永久删除、不可恢复，重装后需重新配置。保留则重装可恢复原配置，但会残留占用空间。",
+                        "The plugin file is deleted. Its data folders remain:\n"
+                        + plugin.dataPaths
+                            .map { "Documents/\($0)" }
+                            .joined(separator: "\n")
+                        + "\n\nCleaning up deletes these folders on next launch. Settings, logs and downloaded content (such as SanHeYi's downloads) will be permanently deleted and cannot be recovered; reinstalling would need fresh setup. Keeping them lets a reinstall restore your setup, but they take up space."))
+        }
+        .alert(L10n.t("已卸载", "Uninstalled"),
+               isPresented: $showingUninstallExit) {
             Button(L10n.t("立即退出", "Exit Now")) { store.exitNow() }
             Button(L10n.t("稍后", "Later"), role: .cancel) {}
         } message: {
-            Text(L10n.t("文件已删除，退出后重新打开 LiveContainer 真正消失。"
-                        + (plugin.dataPaths.isEmpty ? "" : "数据文件夹将在下次启动时自动清理。"),
-                        "Files deleted. Exit and reopen LiveContainer for the plugin to disappear."
-                        + (plugin.dataPaths.isEmpty ? "" : " Its data folders will be cleaned up on next launch.")))
+            Text(L10n.t("文件已删除，退出后重新打开 LiveContainer 真正消失。",
+                        "Files deleted. Exit and reopen LiveContainer for the plugin to disappear."))
         }
         .alert(L10n.t("上次导入日志", "Last Import Log"),
                isPresented: Binding(get: { importLogText != nil },
@@ -1094,6 +1121,14 @@ struct PluginDetailView: View {
         }
     }
 
+
+    /// Chain to the exit dialog after the cleanup choice;
+    /// delayed so the first alert finishes dismissing.
+    private func showUninstallExit() {
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) {
+            showingUninstallExit = true
+        }
+    }
 
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
