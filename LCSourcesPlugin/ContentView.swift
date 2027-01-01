@@ -188,14 +188,15 @@ struct ContentView: View {
             )) {
                 Button(L10n.t("忽略", "Ignore")) {
                     state.ignoreAllUpdates()
+                    pluginStore.ignoreAllPluginUpdates()
                     ignoreAllCount = nil
                 }
                 Button(L10n.t("取消", "Cancel"), role: .cancel) {
                     ignoreAllCount = nil
                 }
             } message: {
-                Text(L10n.t("忽略当前 \(ignoreAllCount ?? 0) 个更新？之后这些 App 发布更新的版本时仍会提示。",
-                            "Ignore the current \(ignoreAllCount ?? 0) update(s)? Newer releases of these apps will still prompt."))
+                Text(L10n.t("忽略当前 \(ignoreAllCount ?? 0) 个更新（含插件）？之后发布更新的版本时仍会提示。",
+                            "Ignore the current \(ignoreAllCount ?? 0) update(s), plugins included? Newer releases will still prompt."))
             }
             .alert(L10n.t("清除全部忽略", "Clear All Ignored"), isPresented: Binding(
                 get: { clearIgnoresCount != nil },
@@ -203,6 +204,7 @@ struct ContentView: View {
             )) {
                 Button(L10n.t("清除", "Clear"), role: .destructive) {
                     state.clearAllIgnoredUpdates()
+                    pluginStore.clearAllIgnoredPluginUpdates()
                     clearIgnoresCount = nil
                 }
                 Button(L10n.t("取消", "Cancel"), role: .cancel) {
@@ -305,18 +307,24 @@ struct ContentView: View {
                 Label(L10n.t("历史记录", "History"),
                       systemImage: "clock.arrow.circlepath")
             }
-            if state.updateCount > 0 {
+            // Shared with plugins: one ignore-all / clear-all
+            // covers IPA and plugin updates together.
+            let totalUpdates = state.updateCount
+                + pluginStore.pluginUpdateCount
+            let totalIgnored = state.ignoredVersions.count
+                + pluginStore.ignoredPluginUpdates.count
+            if totalUpdates > 0 {
                 Button {
-                    ignoreAllCount = state.updateCount
+                    ignoreAllCount = totalUpdates
                 } label: {
-                    Label(L10n.t("忽略所有更新（\(state.updateCount)）", "Ignore All Updates (\(state.updateCount))"),
+                    Label(L10n.t("忽略所有更新（\(totalUpdates)）", "Ignore All Updates (\(totalUpdates))"),
                           systemImage: "bell.slash")
                 }
-            } else if !state.ignoredVersions.isEmpty {
+            } else if totalIgnored > 0 {
                 Button {
-                    clearIgnoresCount = state.ignoredVersions.count
+                    clearIgnoresCount = totalIgnored
                 } label: {
-                    Label(L10n.t("清除全部忽略（\(state.ignoredVersions.count)）", "Clear All Ignored (\(state.ignoredVersions.count))"),
+                    Label(L10n.t("清除全部忽略（\(totalIgnored)）", "Clear All Ignored (\(totalIgnored))"),
                           systemImage: "bell")
                 }
             }
@@ -338,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (108)")
+            Text("v2.0.0 (109)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -470,14 +478,16 @@ struct ContentView: View {
             ScrollView(.horizontal, showsIndicators: false) {
                 HStack(spacing: 8) {
                     categoryChip(title: L10n.t("已安装", "Installed"), count: derived.installedCount,
-                                 isSelected: selectedCategory == Self.installedCategory) {
+                                 isSelected: selectedCategory == Self.installedCategory,
+                                 showsUpdateDot: state.updateCount > 0) {
                         selectedCategory = Self.installedCategory
                     }
                     .id(chipID(for: Self.installedCategory))
                     if pluginStore.pluginSourceEnabled {
                         categoryChip(title: L10n.t("插件", "Plugins"),
                                      count: pluginStore.plugins.count,
-                                     isSelected: selectedCategory == Self.pluginsCategory) {
+                                     isSelected: selectedCategory == Self.pluginsCategory,
+                                     showsUpdateDot: pluginStore.pluginUpdateCount > 0) {
                             selectedCategory = Self.pluginsCategory
                         }
                         .id(chipID(for: Self.pluginsCategory))
@@ -534,6 +544,7 @@ struct ContentView: View {
     }
 
     private func categoryChip(title: String, count: Int, isSelected: Bool,
+                              showsUpdateDot: Bool = false,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text("\(title) (\(count))")
@@ -545,6 +556,17 @@ struct ContentView: View {
                 .background(isSelected ? Color(red: 0.145, green: 0.569, blue: 1)
                                        : Color.secondary.opacity(0.12),
                             in: Capsule())
+                // Plain red dot, no number: the merged tab badge
+                // already carries the count; this only says which
+                // side (installed apps vs plugins) has updates.
+                .overlay(alignment: .topTrailing) {
+                    if showsUpdateDot {
+                        Circle()
+                            .fill(Color.red)
+                            .frame(width: 8, height: 8)
+                            .offset(x: 1, y: -1)
+                    }
+                }
         }
         .buttonStyle(.plain)
     }

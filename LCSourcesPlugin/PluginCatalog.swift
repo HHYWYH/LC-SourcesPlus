@@ -96,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=108"
+    static let embeddedBuild = "LCPluginBuild=109"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -181,6 +181,11 @@ final class PluginCatalogStore: ObservableObject {
     private static let pendingCleanupKey = "PluginPendingDataCleanup"
     private static let pluginSourceKey = "PluginSourceEnabled"
     private static let notesCacheKey = "PluginReleaseNotesCache"
+    private static let ignoredKey = "PluginIgnoredUpdateVersions"
+    /// Ignored plugin updates, keyed "pluginID|version". Only
+    /// that version is ignored; a newer catalog version prompts
+    /// again. Mirrors the IPA ignored-versions behaviour.
+    @Published private(set) var ignoredPluginUpdates: Set<String> = []
     /// Shown once after pending data cleanup ran at launch.
     @Published var cleanupNotice: String?
     /// One-tap import is opt-in (default off, like Silent
@@ -211,6 +216,8 @@ final class PluginCatalogStore: ObservableObject {
                [String: PluginInstallRecord].self, from: data) {
             installRecords = decoded
         }
+        ignoredPluginUpdates = Set(
+            AppDefaults.store.stringArray(forKey: Self.ignoredKey) ?? [])
         runPendingDataCleanup()
     }
 
@@ -401,7 +408,6 @@ final class PluginCatalogStore: ObservableObject {
     }
 
     private var hasLoaded = false
-    private var lastRefreshAt: Date?
 
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
@@ -414,22 +420,6 @@ final class PluginCatalogStore: ObservableObject {
             refreshInstallStates()
         }
         await refresh()
-    }
-
-    /// Entering the Sources+ page auto-refreshes IPA sources;
-    /// pull the plugin catalog along, throttled to once per
-    /// 10 minutes so tab switching does not spam requests.
-    /// Force (CDN-busting) like manual refresh, otherwise the
-    /// ~5 min CDN cache would serve the stale catalog.
-    /// Failure keeps the previous list (refresh handles it).
-    func refreshIfStale(minInterval: TimeInterval = 600) async {
-        guard pluginSourceEnabled else { return }
-        if let lastRefreshAt,
-           Date().timeIntervalSince(lastRefreshAt) < minInterval,
-           !plugins.isEmpty {
-            return
-        }
-        await refresh(force: true)
     }
 
     /// Manual refresh bypasses both the local cache and the
@@ -466,7 +456,6 @@ final class PluginCatalogStore: ObservableObject {
                 return
             }
             plugins = parsed
-            lastRefreshAt = Date()
             usingCache = false
             loadFailed = false
             AppDefaults.store.set(data, forKey: Self.cacheKey)
@@ -578,7 +567,10 @@ final class PluginCatalogStore: ObservableObject {
         // local installs never guess an update.
         pluginUpdateCount = pluginSourceEnabled ? plugins.filter { plugin in
             guard let record = installRecords[plugin.id],
-                  states[plugin.id] != .notInstalled else { return false }
+                  states[plugin.id] != .notInstalled,
+                  !ignoredPluginUpdates.contains(
+                      "\(plugin.id)|\(plugin.approvedVersion)")
+            else { return false }
             return VersionComparator.compare(
                 plugin.approvedVersion, record.version) == .orderedDescending
         }.count : 0
@@ -586,6 +578,56 @@ final class PluginCatalogStore: ObservableObject {
 
     func name(forPluginID id: String) -> String {
         plugins.first { $0.id == id }?.name ?? id
+    }
+
+    // MARK: Plugin update ignoring (shared menu with IPA side)
+
+    /// Raw update check, ignoring the ignore list: installed via
+    /// us (record present) and catalog version moved past it.
+    func hasRawUpdate(_ plugin: CatalogPlugin) -> Bool {
+        guard pluginSourceEnabled,
+              let record = installRecords[plugin.id],
+              installStates[plugin.id] != .notInstalled,
+              installStates[plugin.id] != nil else { return false }
+        return VersionComparator.compare(
+            plugin.approvedVersion, record.version) == .orderedDescending
+    }
+
+    func isUpdateIgnored(_ plugin: CatalogPlugin) -> Bool {
+        ignoredPluginUpdates.contains(
+            "\(plugin.id)|\(plugin.approvedVersion)")
+    }
+
+    func ignoreUpdate(_ plugin: CatalogPlugin) {
+        ignoredPluginUpdates.insert(
+            "\(plugin.id)|\(plugin.approvedVersion)")
+        persistIgnored()
+    }
+
+    func unignoreUpdate(_ plugin: CatalogPlugin) {
+        ignoredPluginUpdates.remove(
+            "\(plugin.id)|\(plugin.approvedVersion)")
+        persistIgnored()
+    }
+
+    func ignoreAllPluginUpdates() {
+        for plugin in plugins where hasRawUpdate(plugin) {
+            ignoredPluginUpdates.insert(
+                "\(plugin.id)|\(plugin.approvedVersion)")
+        }
+        persistIgnored()
+    }
+
+    func clearAllIgnoredPluginUpdates() {
+        guard !ignoredPluginUpdates.isEmpty else { return }
+        ignoredPluginUpdates = []
+        persistIgnored()
+    }
+
+    private func persistIgnored() {
+        AppDefaults.store.set(Array(ignoredPluginUpdates).sorted(),
+                              forKey: Self.ignoredKey)
+        refreshInstallStates()
     }
 }
 
@@ -1540,6 +1582,26 @@ struct PluginDetailView: View {
                     }
                     .font(.footnote)
                     .frame(maxWidth: .infinity)
+                }
+                if store.hasRawUpdate(plugin) {
+                    let ignored = store.isUpdateIgnored(plugin)
+                    Button {
+                        if ignored {
+                            store.unignoreUpdate(plugin)
+                        } else {
+                            store.ignoreUpdate(plugin)
+                        }
+                    } label: {
+                        Label(ignored
+                              ? L10n.t("已忽略此版本，点此取消忽略", "Version ignored — tap to unignore")
+                              : L10n.t("忽略此版本", "Ignore This Version"),
+                              systemImage: ignored ? "bell" : "bell.slash")
+                            .font(.subheadline)
+                            .foregroundStyle(.secondary)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 10)
+                    }
+                    .buttonStyle(.plain)
                 }
             }
         }
