@@ -5,6 +5,7 @@ struct AppDetailView: View {
     let entry: AppEntry
     @EnvironmentObject private var state: AppState
     @ObservedObject private var downloads = DownloadManager.shared
+    @ObservedObject private var repoStars = RepoStars.shared
     @Environment(\.dismiss) private var dismiss
 
     /// Live copy from AppState (same id), so installed status in this
@@ -25,6 +26,9 @@ struct AppDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
+                        .onAppear {
+                            repoStars.request(currentEntry.githubRepo)
+                        }
                     if !infoChips.isEmpty {
                         chipsRow
                     }
@@ -175,6 +179,10 @@ struct AppDetailView: View {
         }
         if let date = currentEntry.formattedDate {
             chips.append((text: L10n.t("更新于 \(date)", "Updated \(date)"), isAccent: false))
+        }
+        if let repo = currentEntry.githubRepo,
+           let count = repoStars.stars[repo] {
+            chips.append((text: RepoStars.format(count), isAccent: false))
         }
         return chips
     }

@@ -16,6 +16,7 @@ struct ContentView: View {
     @State private var selectedEntry: AppEntry?
     @State private var selectedLocalApp: InstalledApp?
     @ObservedObject private var pluginStore = PluginCatalogStore.shared
+    @ObservedObject private var repoStars = RepoStars.shared
     @State private var selectedPlugin: CatalogPlugin?
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
@@ -96,7 +97,8 @@ struct ContentView: View {
         default:
             filtered = base.filter { $0.categoryName == selectedCategory }
         }
-        derived.filtered = EntrySorting.sorted(filtered, order: state.sortOrder)
+        derived.filtered = EntrySorting.sorted(filtered, order: state.sortOrder,
+                                              stars: repoStars.stars)
         // Installed apps not matched to any source entry (respecting
         // learned aliases) still show in the Installed category,
         // even with no sources at all.
@@ -336,7 +338,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (103)")
+            Text("v2.0.0 (104)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -402,6 +404,11 @@ struct ContentView: View {
                 ForEach(EntrySortOrder.allCases, id: \.self) { order in
                     Button {
                         state.setSortOrder(order)
+                        if order == .stars {
+                            for entry in state.entries {
+                                repoStars.request(entry.githubRepo)
+                            }
+                        }
                     } label: {
                         if state.sortOrder == order {
                             Label(order.title, systemImage: "checkmark")
@@ -572,12 +579,15 @@ struct ContentView: View {
                 LazyVStack(spacing: 12) {
                     ForEach(derived.filtered) { entry in
                         AppCard(entry: entry,
+                                stars: entry.githubRepo.flatMap {
+                                    repoStars.stars[$0] },
                                 showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),
                                 onOpen: { selectedEntry = entry },
                                 onInstall: { install(entry) })
                             .equatable()
+                            .onAppear { repoStars.request(entry.githubRepo) }
                             .contextMenu {
                                 Button {
                                     state.toggleFavorite(entry)
@@ -717,6 +727,7 @@ struct DownloadProgressRing: View {
 
 struct AppCard: View, Equatable {
     let entry: AppEntry
+    var stars: Int?
     var showNewBadge = true
     var showInstalledVersion = false
     var downloadPhase: DownloadManager.Phase?
@@ -727,7 +738,8 @@ struct AppCard: View, Equatable {
     /// decide: unchanged cards skip re-rendering during
     /// refresh/scroll, progress ticks still re-render their card.
     static func == (lhs: AppCard, rhs: AppCard) -> Bool {
-        lhs.entry == rhs.entry && lhs.downloadPhase == rhs.downloadPhase
+        lhs.entry == rhs.entry && lhs.stars == rhs.stars
+            && lhs.downloadPhase == rhs.downloadPhase
             && lhs.showInstalledVersion == rhs.showInstalledVersion
             && lhs.showNewBadge == rhs.showNewBadge
     }
@@ -769,12 +781,17 @@ struct AppCard: View, Equatable {
                                 .background(Color.red, in: Capsule())
                         }
                     }
-                    if let developer = entry.app.developerName, !developer.isEmpty {
-                        Text(developer)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                            .lineLimit(1)
+                    HStack(spacing: 6) {
+                        if let developer = entry.app.developerName, !developer.isEmpty {
+                            Text(developer)
+                                .lineLimit(1)
+                        }
+                        if let stars {
+                            Text(RepoStars.format(stars))
+                        }
                     }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
                 }
                 Spacer(minLength: 8)
                 if let version = displayVersion {

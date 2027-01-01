@@ -93,7 +93,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=103"
+    static let embeddedBuild = "LCPluginBuild=104"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -297,6 +297,12 @@ final class PluginCatalogStore: ObservableObject {
     }
     func setPluginSourceEnabled(_ enabled: Bool) {
         pluginSourceEnabled = enabled
+        // Disabling the plugin source also turns one-tap import
+        // off; re-enabling does not restore it (the risk warning
+        // must be agreed to again).
+        if !enabled && oneTapImportEnabled {
+            setOneTapImportEnabled(false)
+        }
         AppDefaults.store.set(enabled, forKey: Self.pluginSourceKey)
         // Recompute so the badge drops plugin updates at once.
         refreshInstallStates()
@@ -851,7 +857,116 @@ struct PluginDefaultIcon: View {
     }
 }
 
+
+/// GitHub star counts, shared by plugin and IPA cards.
+/// Client-side fetch with a 24h cache (AppDefaults), deduped
+/// in-flight requests, at most 4 concurrent, and a session
+/// stop on rate limiting (unauthenticated API: 60/hour/IP).
+/// Chosen over baking stars into catalog.json: no workflow
+/// change needed and the same cache serves IPA entries whose
+/// repo is parsed from their GitHub download URL.
+@MainActor
+final class RepoStars: ObservableObject {
+    static let shared = RepoStars()
+    @Published private(set) var stars: [String: Int] = [:]
+    private var fetchedAt: [String: Date] = [:]
+    private var inFlight: Set<String> = []
+    private var queue: [String] = []
+    private var rateLimited = false
+    private static let cacheKey = "RepoStarsCache"
+    private static let ttl: TimeInterval = 24 * 3600
+
+    init() {
+        if let cache = AppDefaults.store.dictionary(
+                forKey: Self.cacheKey) as? [String: [String: Double]] {
+            for (repo, entry) in cache {
+                if let count = entry["stars"], let at = entry["at"] {
+                    stars[repo] = Int(count)
+                    fetchedAt[repo] = Date(timeIntervalSince1970: at)
+                }
+            }
+        }
+    }
+
+    /// "owner/repo" from a GitHub URL (release asset, repo page);
+    /// nil for non-GitHub links.
+    static func repo(from url: URL?) -> String? {
+        guard let url, url.host == "github.com" else { return nil }
+        let parts = url.pathComponents.filter { $0 != "/" }
+        guard parts.count >= 2 else { return nil }
+        return "\(parts[0])/\(parts[1])"
+    }
+
+    static func format(_ count: Int) -> String {
+        if count >= 1000 {
+            let value = Double(count) / 1000
+            return String(format: "★ %.1fk", value)
+                .replacingOccurrences(of: ".0k", with: "k")
+        }
+        return "★ \(count)"
+    }
+
+    func request(_ repo: String?) {
+        guard let repo, !rateLimited,
+              !inFlight.contains(repo), !queue.contains(repo)
+        else { return }
+        if let at = fetchedAt[repo],
+           Date().timeIntervalSince(at) < Self.ttl { return }
+        queue.append(repo)
+        pump()
+    }
+
+    private func pump() {
+        while inFlight.count < 4, !queue.isEmpty {
+            let repo = queue.removeFirst()
+            inFlight.insert(repo)
+            Task { await fetch(repo) }
+        }
+    }
+
+    private func fetch(_ repo: String) async {
+        defer {
+            inFlight.remove(repo)
+            pump()
+        }
+        guard let url = URL(
+            string: "https://api.github.com/repos/\(repo)")
+        else { return }
+        var request = URLRequest(url: url)
+        request.setValue("application/vnd.github+json",
+                         forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared
+                .data(for: request),
+              let http = response as? HTTPURLResponse else { return }
+        if http.statusCode == 403 || http.statusCode == 429 {
+            rateLimited = true
+            queue.removeAll()
+            return
+        }
+        guard http.statusCode == 200,
+              let object = try? JSONSerialization.jsonObject(
+                  with: data) as? [String: Any],
+              let count = object["stargazers_count"] as? Int
+        else { return }
+        stars[repo] = count
+        fetchedAt[repo] = Date()
+        persist()
+    }
+
+    private func persist() {
+        var cache: [String: [String: Double]] = [:]
+        for (repo, count) in stars {
+            cache[repo] = [
+                "stars": Double(count),
+                "at": fetchedAt[repo]?.timeIntervalSince1970 ?? 0,
+            ]
+        }
+        AppDefaults.store.set(cache, forKey: Self.cacheKey)
+    }
+}
+
 struct PluginCard: View {
+    @ObservedObject private var repoStars = RepoStars.shared
     let plugin: CatalogPlugin
     let state: PluginInstallState
     let onOpen: () -> Void
@@ -877,10 +992,16 @@ struct PluginCard: View {
                                             in: Capsule())
                         }
                     }
-                    Text(plugin.author)
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                        .lineLimit(1)
+                    HStack(spacing: 6) {
+                        Text(plugin.author)
+                            .lineLimit(1)
+                        if let count = repoStars.stars[plugin.repo] {
+                            Text(RepoStars.format(count))
+                        }
+                    }
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .onAppear { repoStars.request(plugin.repo) }
                 }
                 Spacer(minLength: 8)
                 Text("v\(plugin.approvedVersion)")
@@ -942,6 +1063,7 @@ struct PluginCard: View {
 
 struct PluginDetailView: View {
     @ObservedObject var store: PluginCatalogStore
+    @ObservedObject private var repoStars = RepoStars.shared
     let plugin: CatalogPlugin
     @Environment(\.openURL) private var openURL
     @StateObject private var importer = PluginImportController()
@@ -1229,12 +1351,13 @@ struct PluginDetailView: View {
                         .lineLimit(3)
                 }
             }
+            .onAppear { repoStars.request(plugin.repo) }
             Spacer(minLength: 0)
         }
     }
 
     private var chipsRow: some View {
-        let chips: [(text: String, isAccent: Bool)] = [
+        var chips: [(text: String, isAccent: Bool)] = [
             (L10n.t("插件", "Plugin"), true),
             ("v\(plugin.approvedVersion)", false),
             (plugin.placementLabel, false),
@@ -1243,6 +1366,9 @@ struct PluginDetailView: View {
                 ? L10n.t("有源码", "Source available")
                 : L10n.t("无源码", "No source"), false),
         ]
+        if let count = repoStars.stars[plugin.repo] {
+            chips.append((RepoStars.format(count), false))
+        }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in

@@ -353,6 +353,16 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     var iconURL: URL?
     var screenshotURLs: [URL]
     var downloadURL: URL?
+    /// "owner/repo" parsed from a GitHub download URL; the
+    /// source JSON has no repo field, so this is the only
+    /// repo identity available for star counts.
+    var githubRepo: String? {
+        guard let downloadURL, downloadURL.host == "github.com"
+        else { return nil }
+        let parts = downloadURL.pathComponents.filter { $0 != "/" }
+        guard parts.count >= 2 else { return nil }
+        return "\(parts[0])/\(parts[1])"
+    }
     var introduction: String?
     /// Latest version's release notes, shown in their own detail
     /// section. Nil when absent/blank or identical to the introduction
@@ -615,18 +625,21 @@ enum EntrySortOrder: String, CaseIterable, Sendable {
     case recentlyUpdated
     case name
     case size
+    case stars
 
     var title: String {
         switch self {
         case .recentlyUpdated: return L10n.t("最近更新", "Recent")
         case .name: return L10n.t("名称", "Name")
         case .size: return L10n.t("大小", "Size")
+        case .stars: return L10n.t("Star 数", "Stars")
         }
     }
 }
 
 enum EntrySorting {
-    static func sorted(_ entries: [AppEntry], order: EntrySortOrder) -> [AppEntry] {
+    static func sorted(_ entries: [AppEntry], order: EntrySortOrder,
+                       stars: [String: Int] = [:]) -> [AppEntry] {
         switch order {
         case .recentlyUpdated:
             // Updatable pinned first (favorites among them first of all),
@@ -651,6 +664,20 @@ enum EntrySorting {
                     guard let sizeA else { return false }
                     guard let sizeB else { return true }
                     return sizeA > sizeB
+                }
+                return nameOrder(a, b)
+            }
+        case .stars:
+            // Star count descending; entries without a known
+            // count (non-GitHub download or not fetched yet)
+            // go last.
+            return entries.sorted { a, b in
+                let starsA = a.githubRepo.flatMap { stars[$0] }
+                let starsB = b.githubRepo.flatMap { stars[$0] }
+                if starsA != starsB {
+                    guard let starsA else { return false }
+                    guard let starsB else { return true }
+                    return starsA > starsB
                 }
                 return nameOrder(a, b)
             }
