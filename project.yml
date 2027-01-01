@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.0.0"
-    CURRENT_PROJECT_VERSION: "91"
+    CURRENT_PROJECT_VERSION: "92"
 targets:
   LCSourcesPlus:
     type: library.dynamic
@@ -47,4 +47,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-# build 91 test: plugin import/uninstall/badge, tab move, default icon
+# build 92 test: one-tap import opt-in (default off), version marker
