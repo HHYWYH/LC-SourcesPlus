@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.0.0"
-    CURRENT_PROJECT_VERSION: "107"
+    CURRENT_PROJECT_VERSION: "108"
 targets:
   LCSourcesPlus:
     type: library.dynamic
@@ -47,4 +47,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-# build 95 test: detail UI polish
+# build 108 test: catalog refresh fixes
