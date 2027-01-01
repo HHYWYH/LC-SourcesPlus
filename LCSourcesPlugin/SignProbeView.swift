@@ -175,7 +175,7 @@ struct SignProbeView: View {
         let uuidSigned = machoUUIDs(file)
         out.append("UUID 签名后：\(uuidSigned)（与原始一致：\(uuidSigned == uuidBefore)）")
 
-        out.append("checkCodeSignature：\(checkSignature(file).map(String.init) ?? "符号未找到")")
+        out.append("checkCodeSignature：\(checkSignature(file).map { "\($0)" } ?? "符号未找到")")
 
         try? fm.removeItem(at: markerURL)
         let handle = dlopen(file.path, RTLD_NOW | RTLD_LOCAL)
@@ -203,9 +203,9 @@ struct SignProbeView: View {
             out.append("写损坏样本失败：\(error)")
             return out.joined(separator: "\n")
         }
-        let sizeBefore = (try? fm.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
+        let sizeBefore = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int
         let (ok, error) = await sign([file])
-        let sizeAfter = (try? fm.attributesOfItem(atPath: file.path)[.size] as? Int) ?? nil
+        let sizeAfter = (try? fm.attributesOfItem(atPath: file.path))?[.size] as? Int
         out.append("sign 回调：ok=\(ok) error=\(String(describing: error))")
         out.append("文件大小：\(String(describing: sizeBefore)) -> \(String(describing: sizeAfter))")
         return out.joined(separator: "\n")

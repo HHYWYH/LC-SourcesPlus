@@ -47,4 +47,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-# build 87 test: signing probe
+# build 87 test: signing probe (retry, compile fixes)
