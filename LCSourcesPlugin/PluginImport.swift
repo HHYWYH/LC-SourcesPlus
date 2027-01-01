@@ -150,6 +150,9 @@ final class PluginImportController: ObservableObject {
         phase = .working(L10n.t("修补并签名…", "Patching and signing…"))
         PluginImportLog.step("macho ok, patch start")
         try PluginHostSymbols.patchARM64e(directory: work)
+        if try PluginHostSymbols.prepareSignatureSpace(file: staged) {
+            PluginImportLog.step("no signature space, injected")
+        }
         PluginImportLog.step("patch done, sign start")
         try await PluginHostSymbols.sign(file: staged)
         PluginImportLog.step("sign callback, verify start")
@@ -329,45 +332,242 @@ enum PluginHostSymbols {
                 "找不到 LiveContainer 的签名方法，未移入。请确认使用最新版 LiveContainer。",
                 "LiveContainer's signing method was not found; nothing was installed. Make sure LiveContainer is up to date."))
         }
-        typealias Completion = @convention(block) (Bool, NSError?) -> Void
-        // The ObjC method returns NSProgress* at +0 (autoreleased).
-        // Declaring the return as AnyObject? makes Swift release it
-        // as if +1, over-releasing the progress object the signer
-        // still uses asynchronously -> crash inside signing
-        // (builds 92/94). Unmanaged matches the probe (build 88)
-        // exactly: no ownership taken, no extra release.
+        // Call exactly as the device-verified probe (build 88):
+        // named @convention(block) closure, NSProgress return
+        // discarded without taking ownership.
+        typealias Done = @convention(block) (Bool, NSError?) -> Void
         typealias Fn = @convention(c) (AnyClass, Selector, NSArray,
-                                       Completion) -> Unmanaged<AnyObject>?
+                                       Done) -> Unmanaged<AnyObject>?
         let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
-        try await withCheckedThrowingContinuation {
-            (continuation: CheckedContinuation<Void, Error>) in
-            var resumed = false
-            let lock = NSLock()
-            func resume(_ result: Result<Void, Error>) {
-                lock.lock(); defer { lock.unlock() }
-                guard !resumed else { return }
-                resumed = true
-                continuation.resume(with: result)
-            }
-            DispatchQueue.global().asyncAfter(deadline: .now() + 60) {
-                resume(.failure(PluginImportError(L10n.t(
-                    "签名超时，未移入。", "Signing timed out; nothing was installed."))))
-            }
-            // takeUnretainedValue + Swift retain balances the +0
-            // return; the signer block also holds the progress.
-            // Keep our retain until completion, then drop it.
-            var progress: AnyObject?
-            progress = fn(cls, selector, [file] as NSArray) { ok, error in
-                _ = progress
-                progress = nil
-                if ok {
-                    resume(.success(()))
-                } else {
-                    resume(.failure(PluginImportError(L10n.t(
-                        "签名失败，未移入。\(error?.localizedDescription ?? "")",
-                        "Signing failed; nothing was installed. \(error?.localizedDescription ?? "")"))))
+        let once = ResumeOnce()
+        let (ok, error): (Bool, NSError?) =
+            await withCheckedContinuation { continuation in
+                let done: Done = { ok, error in
+                    if once.claim() {
+                        continuation.resume(returning: (ok, error))
+                    }
                 }
-            }?.takeUnretainedValue()
+                _ = fn(cls, selector, [file] as NSArray, done)
+                DispatchQueue.global().asyncAfter(
+                    deadline: .now() + 60) {
+                    if once.claim() {
+                        continuation.resume(returning: (false, NSError(
+                            domain: "PluginImport", code: -2,
+                            userInfo: [NSLocalizedDescriptionKey:
+                                        "sign callback timeout 60s"])))
+                    }
+                }
+            }
+        guard ok else {
+            throw PluginImportError(L10n.t(
+                "签名失败，未移入。\(error?.localizedDescription ?? "")",
+                "Signing failed; nothing was installed. \(error?.localizedDescription ?? "")"))
+        }
+    }
+
+    private final class ResumeOnce {
+        private var done = false
+        private let lock = NSLock()
+        func claim() -> Bool {
+            lock.lock(); defer { lock.unlock() }
+            if done { return false }
+            done = true
+            return true
+        }
+    }
+
+    /// Some upstream dylibs ship without LC_CODE_SIGNATURE
+    /// (no signature space reserved, e.g. LC-iOSNative v1.5);
+    /// LiveContainer's signer crashes on those instead of
+    /// erroring (device-verified builds 92/94/95: crash inside
+    /// sign, probe samples with -Wl,-adhoc_codesign signed
+    /// fine). For thin arm64, inject the load command into
+    /// the slack after the existing load commands and reserve
+    /// signature space at EOF, extending __LINKEDIT, so the
+    /// signer has room. Fat binaries without signature space
+    /// are rejected outright (never sent to the signer, never
+    /// thin-injected). Returns true when it modified the file.
+    /// No fixed datasize floor is applied to an existing
+    /// LC_CODE_SIGNATURE: signature size scales with page
+    /// count, so a floor would reject valid small files;
+    /// instead the injected structure is self-checked for
+    /// consistency before anything is written or signed.
+    static func prepareSignatureSpace(file: URL) throws -> Bool {
+        guard var data = try? Data(contentsOf: file), data.count > 32 else {
+            throw PluginImportError(L10n.t(
+                "无法读取下载文件，未移入。",
+                "Could not read the downloaded file; nothing was installed."))
+        }
+        func u32(_ offset: Int) -> UInt32 {
+            guard offset >= 0, offset + 4 <= data.count else { return 0 }
+            return data.withUnsafeBytes {
+                $0.loadUnaligned(fromByteOffset: offset, as: UInt32.self)
+            }
+        }
+        func u64(_ offset: Int) -> UInt64 {
+            guard offset >= 0, offset + 8 <= data.count else { return 0 }
+            return data.withUnsafeBytes {
+                $0.loadUnaligned(fromByteOffset: offset, as: UInt64.self)
+            }
+        }
+        func put32(_ value: UInt32, at offset: Int) {
+            withUnsafeBytes(of: value) {
+                data.replaceSubrange(offset..<(offset + 4), with: $0)
+            }
+        }
+        func put64(_ value: UInt64, at offset: Int) {
+            withUnsafeBytes(of: value) {
+                data.replaceSubrange(offset..<(offset + 8), with: $0)
+            }
+        }
+        func fail(_ zh: String, _ en: String) -> PluginImportError {
+            PluginImportLog.step("signature space check failed")
+            return PluginImportError(L10n.t(zh, en))
+        }
+        // Does the thin slice at `base` (length `sliceSize`)
+        // carry an LC_CODE_SIGNATURE? Load-command traversal
+        // is bounded by sizeofcmds and the slice end; a
+        // malformed command stops the scan (treated as no
+        // signature space found, never guessed past).
+        func sliceHasCodeSignature(base: Int, sliceSize: Int) -> Bool {
+            guard base >= 0, sliceSize > 32,
+                  base + sliceSize <= data.count,
+                  u32(base) == 0xfeedfacf else { return false }
+            let ncmds = Int(u32(base + 16))
+            let end = base + 32 + Int(u32(base + 20))  // + sizeofcmds
+            guard end <= base + sliceSize else { return false }
+            var at = base + 32
+            for _ in 0..<min(ncmds, 1000) {
+                let size = Int(u32(at + 4))
+                guard size >= 8, at + size <= end else { break }
+                if u32(at) == 0x1d, size >= 16 { return true }
+                at += size
+            }
+            return false
+        }
+
+        let magic = u32(0)
+        // Fat headers are big-endian; read little-endian the
+        // magics appear byte-swapped: FAT_MAGIC 0xcafebabe ->
+        // 0xbebafeca, FAT_MAGIC_64 0xcafebabf -> 0xbfbafeca.
+        // (fat64 previously matched neither thin nor fat and
+        // fell through to the signer; it is handled here.)
+        if magic == 0xbebafeca || magic == 0xbfbafeca {
+            let is64 = magic == 0xbfbafeca
+            let count = min(Int(u32(4).byteSwapped), 8)
+            let entrySize = is64 ? 32 : 20
+            guard count > 0 else {
+                throw fail("下载文件结构异常，未移入。",
+                           "Downloaded file is malformed; nothing was installed.")
+            }
+            for i in 0..<count {
+                let entry = 8 + i * entrySize
+                let base = is64 ? Int(u64(entry + 8).byteSwapped)
+                                : Int(u32(entry + 8).byteSwapped)
+                let sliceSize = is64 ? Int(u64(entry + 16).byteSwapped)
+                                     : Int(u32(entry + 12).byteSwapped)
+                guard sliceHasCodeSignature(base: base,
+                                            sliceSize: sliceSize) else {
+                    throw fail(
+                        "该插件为多架构包且未预留签名空间，一键导入暂不支持，未移入。可前往 Release 手动下载后在模块页导入。",
+                        "This plugin is a multi-architecture binary without reserved signature space; one-tap import does not support it yet and nothing was installed. Download it from the Release page and import it in Modules instead.")
+                }
+            }
+            return false
+        }
+
+        guard magic == 0xfeedfacf else {
+            throw fail("下载文件不是有效的 dylib，未移入。",
+                       "Downloaded file is not a valid dylib; nothing was installed.")
+        }
+        let ncmds = Int(u32(16))
+        let sizeofcmds = Int(u32(20))
+        let cmdsEnd = 32 + sizeofcmds
+        guard cmdsEnd <= data.count else {
+            throw fail("下载文件结构异常，未移入。",
+                       "Downloaded file is malformed; nothing was installed.")
+        }
+        var offset = 32
+        var linkedit: Int?
+        var firstSectionOffset = Int.max
+        for _ in 0..<ncmds {
+            let size = Int(u32(offset + 4))
+            guard size >= 8, offset + size <= cmdsEnd else {
+                throw fail("下载文件结构异常，未移入。",
+                           "Downloaded file is malformed; nothing was installed.")
+            }
+            let cmd = u32(offset)
+            if cmd == 0x1d { return false }  // LC_CODE_SIGNATURE exists
+            if cmd == 0x19 {  // LC_SEGMENT_64
+                let name = String(
+                    bytes: data[(offset + 8)..<(offset + 24)]
+                        .prefix { $0 != 0 }, encoding: .utf8)
+                if name == "__LINKEDIT" { linkedit = offset }
+                let nsects = Int(u32(offset + 64))
+                for j in 0..<nsects {
+                    let section = offset + 72 + j * 80
+                    guard section + 80 <= offset + size else {
+                        throw fail("下载文件结构异常，未移入。",
+                                   "Downloaded file is malformed; nothing was installed.")
+                    }
+                    let sectionOffset = Int(u32(section + 48))
+                    if sectionOffset > 0 {
+                        firstSectionOffset = min(firstSectionOffset,
+                                                 sectionOffset)
+                    }
+                }
+            }
+            offset += size
+        }
+        guard let linkedit,
+              cmdsEnd + 16 <= firstSectionOffset,
+              data[cmdsEnd..<(cmdsEnd + 16)].allSatisfy({ $0 == 0 })
+        else {
+            throw fail(
+                "该插件未预留签名空间且无法自动补齐，一键导入中止，未移入。可前往 Release 手动下载后在模块页导入。",
+                "This plugin has no reserved signature space and it could not be added automatically; one-tap import aborted and nothing was installed. Download it from the Release page and import it in Modules instead.")
+        }
+        let reserve = 64 * 1024
+        let dataoff = (data.count + 15) & ~15
+        // LC_CODE_SIGNATURE load command in the slack.
+        put32(0x1d, at: cmdsEnd)
+        put32(16, at: cmdsEnd + 4)
+        put32(UInt32(dataoff), at: cmdsEnd + 8)
+        put32(UInt32(reserve), at: cmdsEnd + 12)
+        put32(UInt32(ncmds + 1), at: 16)
+        put32(UInt32(sizeofcmds + 16), at: 20)
+        // Extend __LINKEDIT to cover the reserved space.
+        let fileoff = u64(linkedit + 40)
+        let newFilesize = UInt64(dataoff + reserve) - fileoff
+        put64(newFilesize, at: linkedit + 48)
+        put64((newFilesize + 0x3fff) & ~UInt64(0x3fff),
+              at: linkedit + 32)
+        data.append(Data(count: dataoff + reserve - data.count))
+
+        // Structural self-check of what we just injected:
+        // signature segment ends exactly at EOF and __LINKEDIT
+        // (filesize and vmsize) covers it. Anything else is
+        // not sent to the signer.
+        let sigOff = Int(u32(cmdsEnd + 8))
+        let sigLen = Int(u32(cmdsEnd + 12))
+        let linkFileoff = u64(linkedit + 40)
+        let linkFilesize = u64(linkedit + 48)
+        let linkVmsize = u64(linkedit + 32)
+        guard sigLen > 0, sigOff + sigLen == data.count,
+              linkFileoff <= UInt64(sigOff),
+              linkFileoff + linkFilesize >= UInt64(sigOff + sigLen),
+              linkVmsize >= linkFilesize
+        else {
+            throw fail(
+                "签名空间补齐后结构自检未通过，一键导入中止，未移入。",
+                "Injected signature space failed its structural self-check; one-tap import aborted and nothing was installed.")
+        }
+        do {
+            try data.write(to: file)
+            return true
+        } catch {
+            throw fail("写入签名空间失败，未移入。",
+                       "Failed to write signature space; nothing was installed.")
         }
     }
 }
