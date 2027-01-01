@@ -584,18 +584,9 @@ final class PluginCatalogStore: ObservableObject {
             }
         }
         installStates = states
-        // Badge: only plugins we installed (record present) whose
-        // approved version moved past the recorded one. Unknown
-        // local installs never guess an update.
-        pluginUpdateCount = pluginSourceEnabled ? plugins.filter { plugin in
-            guard let record = installRecords[plugin.id],
-                  states[plugin.id] != .notInstalled,
-                  !ignoredPluginUpdates.contains(
-                      "\(plugin.id)|\(plugin.approvedVersion)")
-            else { return false }
-            return VersionComparator.compare(
-                plugin.approvedVersion, record.version) == .orderedDescending
-        }.count : 0
+        // Badge shares hasUpdate with dots/pinning/filter/ignore
+        // so every surface agrees.
+        pluginUpdateCount = plugins.filter { hasUpdate($0) }.count
     }
 
     func name(forPluginID id: String) -> String {
@@ -604,13 +595,18 @@ final class PluginCatalogStore: ObservableObject {
 
     // MARK: Plugin update ignoring (shared menu with IPA side)
 
-    /// Raw update check, ignoring the ignore list: installed via
-    /// us (record present) and catalog version moved past it.
+    /// Raw update check, ignoring the ignore list. Two cases:
+    /// installed via us (record present) and catalog version
+    /// moved past it; or a same-name file is installed but its
+    /// version is unknown (no UUID match, no readable marker) —
+    /// prompt that a catalog version is available instead of
+    /// staying silent. Marker versions stay display-only.
     func hasRawUpdate(_ plugin: CatalogPlugin) -> Bool {
         guard pluginSourceEnabled,
-              let record = installRecords[plugin.id],
-              installStates[plugin.id] != .notInstalled,
-              installStates[plugin.id] != nil else { return false }
+              let state = installStates[plugin.id],
+              state != .notInstalled else { return false }
+        if state == .installedUnknownVersion { return true }
+        guard let record = installRecords[plugin.id] else { return false }
         return VersionComparator.compare(
             plugin.approvedVersion, record.version) == .orderedDescending
     }
