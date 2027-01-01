@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.1.0"
-    CURRENT_PROJECT_VERSION: "8"
+    CURRENT_PROJECT_VERSION: "9"
 targets:
   LCSourcesPlus:
     type: library.dynamic
@@ -38,6 +38,32 @@ targets:
         OTHER_LDFLAGS: "-Wl,-adhoc_codesign"
         TARGETED_DEVICE_FAMILY: "1,2"
         CODE_SIGN_STYLE: Automatic
+  LCSourcesPlusTests:
+    type: bundle.unit-test
+    platform: iOS
+    deploymentTarget: "16.0"
+    sources:
+      - path: Tests
+        excludes:
+          - main.swift
+          - run.sh
+      - path: LCSourcesPlugin
+        excludes:
+          - LCSourcesPluginApp.swift
+          - Info.plist
+          - Assets.xcassets
+          - en.lproj
+          - zh-Hans.lproj
+      - path: LCSourcesPluginDylib
+        excludes:
+          - "*.m"
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.jhon.sourcesplus.tests
+        PRODUCT_MODULE_NAME: LCSourcesPlusTests
+        GENERATE_INFOPLIST_FILE: "YES"
+        SWIFT_ACTIVE_COMPILATION_CONDITIONS: "$(inherited) LCS_DYLIB"
+        TARGETED_DEVICE_FAMILY: "1,2"
 schemes:
   LCSourcesPlus:
     build:
@@ -47,4 +73,12 @@ schemes:
       config: Debug
     archive:
       config: Release
+  LCSourcesPlusTests:
+    build:
+      targets:
+        LCSourcesPlusTests: [test]
+    test:
+      config: Debug
+      targets:
+        - LCSourcesPlusTests
 # build 95 test: detail UI polish
