@@ -15,6 +15,8 @@ struct ContentView: View {
     @State private var onlyUpdates = false
     @State private var selectedEntry: AppEntry?
     @State private var selectedLocalApp: InstalledApp?
+    @StateObject private var pluginStore = PluginCatalogStore()
+    @State private var selectedPlugin: CatalogPlugin?
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
     @State private var showingHistory = false
@@ -24,6 +26,7 @@ struct ContentView: View {
     /// Sentinel selection for the leading "已安装" chip (not a real category).
     private static let installedCategory = "__installed__"
     private static let favoritesCategory = "__favorites__"
+    private static let pluginsCategory = "__plugins__"
 
     /// Everything the list UI needs, derived in ONE pass over entries.
     /// Previously baseEntries/categoryCounts/installedCount/
@@ -149,6 +152,14 @@ struct ContentView: View {
             )) {
                 if let app = selectedLocalApp {
                     LocalInstalledDetailView(app: app)
+                }
+            }
+            .navigationDestination(isPresented: Binding(
+                get: { selectedPlugin != nil },
+                set: { if !$0 { selectedPlugin = nil } }
+            )) {
+                if let plugin = selectedPlugin {
+                    PluginDetailView(store: pluginStore, plugin: plugin)
                 }
             }
             .sheet(isPresented: $showingHistory) {
@@ -311,7 +322,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (89)")
+            Text("v2.0.0 (90)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -404,6 +415,7 @@ struct ContentView: View {
         switch category {
         case Self.installedCategory: return "chip-installed"
         case Self.favoritesCategory: return "chip-favorites"
+        case Self.pluginsCategory: return "chip-plugins"
         case nil: return "chip-all"
         default: return "chip-category-\(category ?? "")"
         }
@@ -417,6 +429,7 @@ struct ContentView: View {
         guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
         let tabs: [String?] = [Self.installedCategory] + (derived.favoritesCount > 0 ? [Self.favoritesCategory] : []) + [nil]
             + derived.categoryCounts.map { $0.name as String? }
+            + [Self.pluginsCategory]
         guard tabs.count > 1 else { return }
         let index = tabs.firstIndex(of: selectedCategory) ?? 2
         let next = (index + (dx < 0 ? 1 : -1) + tabs.count) % tabs.count
@@ -454,6 +467,12 @@ struct ContentView: View {
                         }
                         .id(chipID(for: item.name))
                     }
+                    categoryChip(title: L10n.t("插件", "Plugins"),
+                                 count: pluginStore.plugins.count,
+                                 isSelected: selectedCategory == Self.pluginsCategory) {
+                        selectedCategory = Self.pluginsCategory
+                    }
+                    .id(chipID(for: Self.pluginsCategory))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
@@ -467,6 +486,7 @@ struct ContentView: View {
                 if let selected = selectedCategory,
                    selected != Self.installedCategory,
                    selected != Self.favoritesCategory,
+                   selected != Self.pluginsCategory,
                    !names.contains(selected) {
                     selectedCategory = nil
                 }
@@ -477,6 +497,7 @@ struct ContentView: View {
                 }
             }
         }
+        .task { await pluginStore.loadIfNeeded() }
     }
 
     private func categoryChip(title: String, count: Int, isSelected: Bool,
@@ -497,7 +518,11 @@ struct ContentView: View {
 
     @ViewBuilder
     private func content(_ derived: Derived) -> some View {
-        if state.isLoading && state.entries.isEmpty {
+        if selectedCategory == Self.pluginsCategory {
+            PluginCatalogView(store: pluginStore, searchText: searchText) {
+                selectedPlugin = $0
+            }
+        } else if state.isLoading && state.entries.isEmpty {
             VStack(spacing: 12) {
                 ProgressView()
                 Text(L10n.t("正在读取源…", "Loading sources…")).foregroundStyle(.secondary)
