@@ -60,11 +60,79 @@ struct CatalogPlugin: Identifiable, Equatable {
             return placement
         }
     }
+    /// Tag parsed from the approved asset download URL
+    /// (.../releases/download/<tag>/<asset>), if present.
+    var releaseTag: String? {
+        guard let url = approvedAssetURL else { return nil }
+        let parts = url.pathComponents
+        guard let i = parts.firstIndex(of: "download"),
+              i >= 1, parts[i - 1] == "releases",
+              i + 1 < parts.count else { return nil }
+        return parts[i + 1]
+    }
+
+    var releasePageURL: URL? {
+        if let tag = releaseTag {
+            return URL(string:
+                "https://github.com/\(repo)/releases/tag/\(tag)")
+        }
+        return URL(string: "https://github.com/\(repo)/releases")
+    }
+}
+
+/// Version marker convention (see LC-Dylib-Catalog README):
+/// a dylib embeds `LCPluginVersion=<version>` and optionally
+/// `LCPluginBuild=<build>` as plain strings so clients can
+/// display the installed version of manually copied plugins.
+/// Display only — update decisions never trust the marker.
+enum PluginVersionMarker {
+    // Sources+ embeds its own markers; keep in sync with
+    // project.yml (validate.py checks).
+    static let embeddedVersion = "LCPluginVersion=2.0.0"
+    static let embeddedBuild = "LCPluginBuild=92"
+
+    static func read(at url: URL) -> (version: String, build: String?)? {
+        guard let data = try? Data(contentsOf: url,
+                                   options: [.mappedIfSafe]),
+              data.count <= 64 * 1024 * 1024,
+              let version = value(of: "LCPluginVersion=", in: data)
+        else { return nil }
+        return (version, value(of: "LCPluginBuild=", in: data))
+    }
+
+    private static func value(of key: String, in data: Data) -> String? {
+        let needle = [UInt8](key.utf8)
+        guard data.count > needle.count else { return nil }
+        var start = data.startIndex
+        while let range = data.range(of: Data(needle),
+                                     in: start..<data.endIndex) {
+            var bytes: [UInt8] = []
+            var i = range.upperBound
+            while i < data.endIndex, bytes.count < 32 {
+                let b = data[i]
+                let v = Int(b)
+                let ok = (48...57).contains(v) || (65...90).contains(v)
+                    || (97...122).contains(v) || b == 46 || b == 43
+                    || b == 45 || b == 95
+                guard ok else { break }
+                bytes.append(b)
+                i += 1
+            }
+            // Must start with a digit; the bare key string in
+            // scanner code is followed by a NUL and is skipped.
+            if let first = bytes.first, (48...57).contains(Int(first)) {
+                return String(bytes: bytes, encoding: .utf8)
+            }
+            start = range.upperBound
+        }
+        return nil
+    }
 }
 
 enum PluginInstallState: Equatable {
     case notInstalled
     case installedApproved(version: String)
+    case installedMarked(version: String, build: String?)
     case installedUnknownVersion
 
     var label: String {
@@ -72,6 +140,12 @@ enum PluginInstallState: Equatable {
         case .notInstalled:
             return L10n.t("未安装", "Not installed")
         case .installedApproved(let version):
+            return L10n.t("已安装 v\(version)", "Installed v\(version)")
+        case .installedMarked(let version, let build):
+            if let build, build != version {
+                return L10n.t("已安装 v\(version) (\(build))",
+                              "Installed v\(version) (\(build))")
+            }
             return L10n.t("已安装 v\(version)", "Installed v\(version)")
         case .installedUnknownVersion:
             return L10n.t("本地安装 · 版本未知", "Local install · unknown version")
@@ -96,9 +170,21 @@ final class PluginCatalogStore: ObservableObject {
     @Published private(set) var pluginUpdateCount = 0
     private static let recordsKey = "PluginInstallRecords"
     private static let riskKey = "PluginImportRiskAcknowledged"
+    private static let oneTapKey = "PluginOneTapImportEnabled"
+    /// One-tap import is opt-in (default off, like Silent
+    /// Install). Absent key reads false, so new and upgrading
+    /// users both start off; existing install records are
+    /// untouched.
+    @Published private(set) var oneTapImportEnabled = false
     private(set) var installRecords: [String: PluginInstallRecord] = [:]
 
     init() {
+        oneTapImportEnabled =
+            AppDefaults.store.bool(forKey: Self.oneTapKey)
+        // Keep the embedded version markers referenced so the
+        // linker does not strip them from the dylib.
+        _ = PluginVersionMarker.embeddedVersion
+        _ = PluginVersionMarker.embeddedBuild
         if let data = AppDefaults.store.data(forKey: Self.recordsKey),
            let decoded = try? JSONDecoder().decode(
                [String: PluginInstallRecord].self, from: data) {
@@ -111,6 +197,13 @@ final class PluginCatalogStore: ObservableObject {
     }
     func acknowledgeRisk() {
         AppDefaults.store.set(true, forKey: Self.riskKey)
+    }
+    func setOneTapImportEnabled(_ enabled: Bool) {
+        oneTapImportEnabled = enabled
+        AppDefaults.store.set(enabled, forKey: Self.oneTapKey)
+        // The enable warning covers the first-import risk
+        // notice, so importing does not prompt a second time.
+        if enabled { acknowledgeRisk() }
     }
     func installRecord(for id: String) -> PluginInstallRecord? {
         installRecords[id]
@@ -280,12 +373,14 @@ final class PluginCatalogStore: ObservableObject {
             for: .documentDirectory, in: .userDomainMask).first
         let addOns = documents?.appendingPathComponent("Tweaks/UIAddOns")
         var uuidsByFileName: [String: Set<String>] = [:]
+        var urlByFileName: [String: URL] = [:]
         if let addOns,
            let files = try? FileManager.default.contentsOfDirectory(
                at: addOns, includingPropertiesForKeys: nil) {
             for file in files where file.pathExtension == "dylib" {
                 uuidsByFileName[file.lastPathComponent] =
                     MachOUUIDs.read(at: file)
+                urlByFileName[file.lastPathComponent] = file
             }
         }
         var states: [String: PluginInstallState] = [:]
@@ -295,9 +390,18 @@ final class PluginCatalogStore: ObservableObject {
                 continue
             }
             let approved = Set(plugin.approvedUUIDs)
-            states[plugin.id] = fileUUIDs.isDisjoint(with: approved)
-                ? .installedUnknownVersion
-                : .installedApproved(version: plugin.approvedVersion)
+            if !fileUUIDs.isDisjoint(with: approved) {
+                states[plugin.id] =
+                    .installedApproved(version: plugin.approvedVersion)
+            } else if let url = urlByFileName[plugin.installName],
+                      let marker = PluginVersionMarker.read(at: url) {
+                // Marker is display-only; badge/update logic
+                // below still relies on install records.
+                states[plugin.id] = .installedMarked(
+                    version: marker.version, build: marker.build)
+            } else {
+                states[plugin.id] = .installedUnknownVersion
+            }
         }
         installStates = states
         // Badge: only plugins we installed (record present) whose
@@ -720,7 +824,7 @@ struct PluginDetailView: View {
     let plugin: CatalogPlugin
     @Environment(\.openURL) private var openURL
     @StateObject private var importer = PluginImportController()
-    @State private var showingRisk = false
+    @State private var releaseNotes: String?
     @State private var showingOverwrite = false
     @State private var showingUninstall = false
     @State private var showingDone = false
@@ -846,6 +950,26 @@ struct PluginDetailView: View {
                     RoundedRectangle(cornerRadius: 20)
                         .fill(Color(.secondarySystemGroupedBackground)))
 
+                if !store.oneTapImportEnabled,
+                   let releaseNotes, !releaseNotes.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text(L10n.t("上游更新说明",
+                                    "Upstream Release Notes"))
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                        Text(releaseNotes)
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                            .textSelection(.enabled)
+                            .frame(maxWidth: .infinity,
+                                   alignment: .leading)
+                    }
+                    .padding(14)
+                    .background(
+                        RoundedRectangle(cornerRadius: 20)
+                            .fill(Color(.secondarySystemGroupedBackground)))
+                }
+
                 actionSection
 
                 Text(L10n.t("目录只收录不转存，插件由作者上游发布；审核为来源与资产核对，不代表逐版真机测试。\n\n崩溃自救：\(PluginPaths.rescueText)",
@@ -858,6 +982,10 @@ struct PluginDetailView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(plugin.name)
         .navigationBarTitleDisplayMode(.inline)
+        .task(id: store.oneTapImportEnabled) {
+            guard !store.oneTapImportEnabled else { return }
+            await loadReleaseNotes()
+        }
         .onChange(of: importer.phase) { phase in
             switch phase {
             case .done: showingDone = true
@@ -865,24 +993,13 @@ struct PluginDetailView: View {
             default: break
             }
         }
-        .alert(L10n.t("导入前须知", "Before Importing"),
-               isPresented: $showingRisk) {
-            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
-            Button(L10n.t("我知道了，继续", "I Understand")) {
-                store.acknowledgeRisk()
-                beginImport()
-            }
-        } message: {
-            Text(L10n.t("插件是 dylib 代码，会在 LiveContainer 宿主进程内以宿主权限运行，可访问宿主与 guest 的数据。目录只收录不转存，文件从作者上游下载并校验批准哈希；审核为来源与资产核对，不代表逐版真机测试。\n\n\(PluginPaths.rescueText)",
-                        "A plugin is dylib code running inside the LiveContainer host process with host privileges, able to access host and guest data. The catalog only lists plugins; the file is downloaded from the author's upstream and verified against the approved hash. Review covers source and asset checks, not per-version device testing.\n\n\(PluginPaths.rescueText)"))
-        }
         .alert(L10n.t("覆盖本地安装？", "Overwrite Local Install?"),
                isPresented: $showingOverwrite) {
             Button(L10n.t("取消", "Cancel"), role: .cancel) {}
             Button(L10n.t("覆盖导入", "Overwrite")) { proceedImport() }
         } message: {
-            Text(L10n.t("本地已有同名插件但版本未知（可能是手动拷入的）。导入批准版 v\(plugin.approvedVersion) 会先把旧文件备份到 Documents/PluginBackups/ 再覆盖。",
-                        "A same-name plugin of unknown version is already installed (possibly copied manually). Importing approved v\(plugin.approvedVersion) backs the old file up to Documents/PluginBackups/ first."))
+            Text(L10n.t("本地已有同名插件（可能是手动拷入的，版本与批准版不同或未知）。导入批准版 v\(plugin.approvedVersion) 会先把旧文件备份到 Documents/PluginBackups/ 再覆盖。",
+                        "A same-name plugin is already installed (possibly copied manually; version differs from or is unknown vs. the approved one). Importing approved v\(plugin.approvedVersion) backs the old file up to Documents/PluginBackups/ first."))
         }
         .alert(isSelf ? L10n.t("卸载源+ 自己？", "Uninstall Sources+ Itself?")
                       : L10n.t("卸载插件？", "Uninstall Plugin?"),
@@ -944,6 +1061,19 @@ struct PluginDetailView: View {
                 default:
                     EmptyView()
                 }
+            } else if !store.oneTapImportEnabled {
+                if let url = plugin.releasePageURL {
+                    Button(L10n.t("前往 Release 下载",
+                                  "Download from Release")) {
+                        openURL(url)
+                    }
+                    .buttonStyle(.borderedProminent)
+                }
+                Text(L10n.t("一键导入未开启（高级选项中可开启）。请在上游 Release 手动下载后，到 LiveContainer 模块页导入并签名。",
+                            "One-tap import is off (enable it in Advanced). Download manually from the upstream Release, then import and sign it in LiveContainer's Modules page."))
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.center)
             } else if canImport {
                 switch state {
                 case .installedApproved:
@@ -953,7 +1083,7 @@ struct PluginDetailView: View {
                         .disabled(true)
                     Button(L10n.t("重新导入", "Re-import")) { tapImport() }
                         .buttonStyle(.bordered)
-                case .installedUnknownVersion:
+                case .installedMarked, .installedUnknownVersion:
                     Button(importButtonTitle) { tapImport() }
                         .buttonStyle(.borderedProminent)
                 case .notInstalled:
@@ -993,15 +1123,13 @@ struct PluginDetailView: View {
                 "Conflicts with installed \(conflicts.joined(separator: ", ")); do not install together. Uninstall the other plugin first.")
             return
         }
-        if !store.riskAcknowledged {
-            showingRisk = true
-        } else {
-            beginImport()
-        }
+        // Enabling one-tap import already required agreeing
+        // to the risk warning; no second prompt here.
+        beginImport()
     }
 
     private func beginImport() {
-        if state == .installedUnknownVersion,
+        if state != .notInstalled,
            store.installRecord(for: plugin.id) == nil {
             showingOverwrite = true
         } else {
@@ -1011,6 +1139,33 @@ struct PluginDetailView: View {
 
     private func proceedImport() {
         importer.start(plugin: plugin, store: store)
+    }
+
+    /// Best-effort upstream release notes for the approved
+    /// version. Any failure just hides the section.
+    private func loadReleaseNotes() async {
+        guard releaseNotes == nil, let tag = plugin.releaseTag,
+              let encoded = tag.addingPercentEncoding(
+                  withAllowedCharacters: .urlPathAllowed),
+              let url = URL(string:
+                  "https://api.github.com/repos/\(plugin.repo)/releases/tags/\(encoded)")
+        else { return }
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 15
+        request.setValue("application/vnd.github+json",
+                         forHTTPHeaderField: "Accept")
+        guard let (data, response) = try? await URLSession.shared
+                  .data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let object = try? JSONSerialization.jsonObject(with: data)
+                  as? [String: Any],
+              let body = object["body"] as? String else { return }
+        let trimmed = body.trimmingCharacters(
+            in: .whitespacesAndNewlines)
+        if !trimmed.isEmpty {
+            releaseNotes = String(trimmed.prefix(8000))
+        }
     }
 
     private func warningRow(icon: String, color: Color,

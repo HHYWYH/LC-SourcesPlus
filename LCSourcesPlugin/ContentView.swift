@@ -322,7 +322,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (91)")
+            Text("v2.0.0 (92)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -931,6 +931,8 @@ struct AdvancedOptionsView: View {
     @State private var silentInstall =
         AppDefaults.store.bool(forKey: "SilentInstallEnabled")
     @State private var confirmingEnable = false
+    @ObservedObject private var pluginStore = PluginCatalogStore.shared
+    @State private var confirmingPluginImport = false
 
     var body: some View {
         NavigationStack {
@@ -948,6 +950,20 @@ struct AdvancedOptionsView: View {
                         }))
                     Text(L10n.t("覆盖更新时自动选择「替换现有应用」，装完自动跳回源+。仅对版本高于已装的更新生效；同 ID 多副本、隐藏应用验证、错误提示仍照常出现。",
                                 "Automatically chooses Replace for updates and returns to Sources+ when done. Only for updates newer than the installed version; multiple copies, hidden-app authentication and errors still prompt."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle(L10n.t("一键导入插件（实验）",
+                                  "One-tap Plugin Import (Experimental)"),
+                           isOn: Binding(
+                        get: { pluginStore.oneTapImportEnabled },
+                        set: { enabled in
+                            if enabled {
+                                confirmingPluginImport = true
+                            } else {
+                                pluginStore.setOneTapImportEnabled(false)
+                            }
+                        }))
+                    Text(L10n.t("开启后，插件详情页可一键下载、签名并导入批准版插件。关闭时只做更新提醒，并跳转上游 Release 手动下载。",
+                                "When on, plugin detail pages can download, sign and import the approved plugin in one tap. When off, you only get update reminders and a link to download manually from the upstream Release."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {
                     Text(L10n.t("安装", "Install"))
@@ -971,6 +987,19 @@ struct AdvancedOptionsView: View {
             } message: {
                 Text(L10n.t("更新将不再弹出替换确认。LiveContainer 会先删除旧版本再移入新包签名，签名失败时旧版本已经丢失且无法回滚。源被投毒或新版本有问题时也会无提示覆盖。仅建议配合可信源使用。",
                             "Updates will no longer ask before replacing. LiveContainer deletes the old version before moving and signing the new package, so a signing failure loses the working version with no rollback. A compromised source or broken update will also overwrite silently. Use only with trusted sources."))
+            }
+            .alert(L10n.t("开启一键导入插件（实验）？",
+                          "Enable One-tap Plugin Import (Experimental)?"),
+                   isPresented: $confirmingPluginImport) {
+                Button(L10n.t("不同意", "I Disagree"), role: .cancel) {}
+                Button(L10n.t("我了解风险并自行承担，开启",
+                              "I Understand and Accept the Risk"),
+                       role: .destructive) {
+                    pluginStore.setOneTapImportEnabled(true)
+                }
+            } message: {
+                Text(L10n.t("插件是 dylib 代码，会在 LiveContainer 宿主进程内以宿主权限运行，可访问宿主与 guest 的数据。一键导入会替你从作者上游下载、签名并放入 UIAddOns。目录审核为来源与资产核对，不代表逐版真机测试；插件有问题可能导致 LiveContainer 打不开，需用文件 App 删除 Documents/Tweaks/UIAddOns/ 下对应插件文件（及 Tweaks/global/ 镜像）自救。开启即表示你理解上述风险并自行承担后果。不同意请勿开启，关闭时仍可查看更新提醒并手动下载。",
+                            "A plugin is dylib code running inside the LiveContainer host process with host privileges, able to access host and guest data. One-tap import downloads it from the author's upstream, signs it and places it in UIAddOns for you. Catalog review covers source and asset checks, not per-version device testing. A broken plugin can stop LiveContainer from opening; rescue is deleting the plugin file under Documents/Tweaks/UIAddOns/ (and any Tweaks/global/ mirror) in the Files app. Enabling means you understand these risks and accept them yourself. If you disagree, leave it off; update reminders and manual download still work."))
             }
         }
     }
