@@ -133,8 +133,8 @@ final class PluginImportController: ObservableObject {
             .map { String(format: "%02x", $0) }.joined()
         guard hash == expectedHash.lowercased() else {
             throw PluginImportError(L10n.t(
-                "下载文件与目录批准的哈希不一致，已中止，未移入。可能是上游资产已变更，待目录重新批准。",
-                "Downloaded file does not match the approved hash; aborted, nothing was installed. The upstream asset may have changed and needs re-approval."))
+                "下载文件与目录记录的哈希不一致，已中止，未移入。可能是上游资产已变更，待目录更新记录。",
+                "Downloaded file does not match the catalog-recorded hash; aborted, nothing was installed. The upstream asset may have changed and the catalog record needs updating."))
         }
         guard MachOUUIDs.isDylib(at: staged) else {
             throw PluginImportError(L10n.t(
@@ -221,8 +221,8 @@ final class PluginImportController: ObservableObject {
                 }
                 guard let temp, (200..<300).contains(code) else {
                     resume(.failure(PluginImportError(L10n.t(
-                        "下载失败（HTTP \(code)）。批准的下载链接可能已失效，待目录重新批准。",
-                        "Download failed (HTTP \(code)). The approved link may be gone and needs re-approval."))))
+                        "下载失败（HTTP \(code)）。目录记录的下载链接可能已失效，待目录更新记录。",
+                        "Download failed (HTTP \(code)). The catalog-recorded link may be gone and the catalog record needs updating."))))
                     return
                 }
                 do {

@@ -322,7 +322,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (92)")
+            Text("v2.0.0 (93)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -962,8 +962,8 @@ struct AdvancedOptionsView: View {
                                 pluginStore.setOneTapImportEnabled(false)
                             }
                         }))
-                    Text(L10n.t("开启后，插件详情页可一键下载、签名并导入批准版插件。关闭时只做更新提醒，并跳转上游 Release 手动下载。",
-                                "When on, plugin detail pages can download, sign and import the approved plugin in one tap. When off, you only get update reminders and a link to download manually from the upstream Release."))
+                    Text(L10n.t("开启后，插件详情页可一键下载、签名并导入目录所列版本的插件。关闭时只做更新提醒，并跳转上游 Release 手动下载。",
+                                "When on, plugin detail pages can download, sign and import the catalog-listed plugin version in one tap. When off, you only get update reminders and a link to download manually from the upstream Release."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {
                     Text(L10n.t("安装", "Install"))
@@ -998,8 +998,8 @@ struct AdvancedOptionsView: View {
                     pluginStore.setOneTapImportEnabled(true)
                 }
             } message: {
-                Text(L10n.t("插件是 dylib 代码，会在 LiveContainer 宿主进程内以宿主权限运行，可访问宿主与 guest 的数据。一键导入会替你从作者上游下载、签名并放入 UIAddOns。目录审核为来源与资产核对，不代表逐版真机测试；插件有问题可能导致 LiveContainer 打不开，需用文件 App 删除 Documents/Tweaks/UIAddOns/ 下对应插件文件（及 Tweaks/global/ 镜像）自救。开启即表示你理解上述风险并自行承担后果。不同意请勿开启，关闭时仍可查看更新提醒并手动下载。",
-                            "A plugin is dylib code running inside the LiveContainer host process with host privileges, able to access host and guest data. One-tap import downloads it from the author's upstream, signs it and places it in UIAddOns for you. Catalog review covers source and asset checks, not per-version device testing. A broken plugin can stop LiveContainer from opening; rescue is deleting the plugin file under Documents/Tweaks/UIAddOns/ (and any Tweaks/global/ mirror) in the Files app. Enabling means you understand these risks and accept them yourself. If you disagree, leave it off; update reminders and manual download still work."))
+                Text(L10n.t("插件是 dylib 代码，会在 LiveContainer 宿主进程内以宿主权限运行，可访问宿主与 guest 的数据。一键导入会替你从作者上游下载、签名并放入 UIAddOns。目录记录仅为来源与资产核对，不构成安全保证，也不代表逐版真机测试；插件有问题可能导致 LiveContainer 打不开，需用文件 App 删除 Documents/Tweaks/UIAddOns/ 下对应插件文件（及 Tweaks/global/ 镜像）自救。开启即表示你理解上述风险并自行承担后果。不同意请勿开启，关闭时仍可查看更新提醒并手动下载。",
+                            "A plugin is dylib code running inside the LiveContainer host process with host privileges, able to access host and guest data. One-tap import downloads it from the author's upstream, signs it and places it in UIAddOns for you. Catalog records cover source and asset checks only; they are not a safety guarantee and do not mean each version was device-tested. A broken plugin can stop LiveContainer from opening; rescue is deleting the plugin file under Documents/Tweaks/UIAddOns/ (and any Tweaks/global/ mirror) in the Files app. Enabling means you understand these risks and accept them yourself. If you disagree, leave it off; update reminders and manual download still work."))
             }
         }
     }

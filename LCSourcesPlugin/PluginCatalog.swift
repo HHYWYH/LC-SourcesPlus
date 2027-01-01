@@ -89,7 +89,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=92"
+    static let embeddedBuild = "LCPluginBuild=93"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -825,6 +825,7 @@ struct PluginDetailView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var importer = PluginImportController()
     @State private var releaseNotes: String?
+    @State private var releaseNotesExpanded = false
     @State private var showingOverwrite = false
     @State private var showingUninstall = false
     @State private var showingDone = false
@@ -913,7 +914,7 @@ struct PluginDetailView: View {
                 VStack(alignment: .leading, spacing: 10) {
                     row(L10n.t("已装状态", "Installed"),
                         state.label)
-                    row(L10n.t("批准版本", "Approved version"),
+                    row(L10n.t("目录版本", "Catalog version"),
                         "v\(plugin.approvedVersion)")
                     if let published = plugin.approvedPublishedAt {
                         row(L10n.t("发布时间", "Published"),
@@ -950,8 +951,12 @@ struct PluginDetailView: View {
                     RoundedRectangle(cornerRadius: 20)
                         .fill(Color(.secondarySystemGroupedBackground)))
 
-                if !store.oneTapImportEnabled,
-                   let releaseNotes, !releaseNotes.isEmpty {
+                actionSection
+
+                // Shown regardless of the one-tap import switch;
+                // collapsed to ~6 lines so long notes do not
+                // bury the rest of the detail page.
+                if let releaseNotes, !releaseNotes.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
                         Text(L10n.t("上游更新说明",
                                     "Upstream Release Notes"))
@@ -961,8 +966,20 @@ struct PluginDetailView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
+                            .lineLimit(releaseNotesExpanded ? nil : 6)
                             .frame(maxWidth: .infinity,
                                    alignment: .leading)
+                        if releaseNotesNeedsExpand(releaseNotes) {
+                            Button(releaseNotesExpanded
+                                   ? L10n.t("收起", "Show Less")
+                                   : L10n.t("展开", "Show More")) {
+                                withAnimation {
+                                    releaseNotesExpanded.toggle()
+                                }
+                            }
+                            .font(.footnote)
+                            .fontWeight(.semibold)
+                        }
                     }
                     .padding(14)
                     .background(
@@ -970,10 +987,8 @@ struct PluginDetailView: View {
                             .fill(Color(.secondarySystemGroupedBackground)))
                 }
 
-                actionSection
-
-                Text(L10n.t("目录只收录不转存，插件由作者上游发布；审核为来源与资产核对，不代表逐版真机测试。\n\n崩溃自救：\(PluginPaths.rescueText)",
-                            "The catalog only lists plugins; binaries come from the author's upstream releases. Review covers source and asset checks, not per-version device testing.\n\nCrash rescue: \(PluginPaths.rescueText)"))
+                Text(L10n.t("目录只收录不转存，插件由作者上游发布；目录记录仅为来源与资产核对，不构成安全保证，也不代表逐版真机测试，是否安装请自行判断。\n\n崩溃自救：\(PluginPaths.rescueText)",
+                            "The catalog only lists plugins; binaries come from the author's upstream releases. Catalog records cover source and asset checks only; they are not a safety guarantee and do not mean each version was device-tested. Decide for yourself whether to install.\n\nCrash rescue: \(PluginPaths.rescueText)"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
@@ -982,8 +997,7 @@ struct PluginDetailView: View {
         .background(Color(.systemGroupedBackground))
         .navigationTitle(plugin.name)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: store.oneTapImportEnabled) {
-            guard !store.oneTapImportEnabled else { return }
+        .task(id: plugin.id) {
             await loadReleaseNotes()
         }
         .onChange(of: importer.phase) { phase in
@@ -998,8 +1012,8 @@ struct PluginDetailView: View {
             Button(L10n.t("取消", "Cancel"), role: .cancel) {}
             Button(L10n.t("覆盖导入", "Overwrite")) { proceedImport() }
         } message: {
-            Text(L10n.t("本地已有同名插件（可能是手动拷入的，版本与批准版不同或未知）。导入批准版 v\(plugin.approvedVersion) 会先把旧文件备份到 Documents/PluginBackups/ 再覆盖。",
-                        "A same-name plugin is already installed (possibly copied manually; version differs from or is unknown vs. the approved one). Importing approved v\(plugin.approvedVersion) backs the old file up to Documents/PluginBackups/ first."))
+            Text(L10n.t("本地已有同名插件（可能是手动拷入的，版本与目录记录不同或未知）。导入 v\(plugin.approvedVersion) 会先把旧文件备份到 Documents/PluginBackups/ 再覆盖。",
+                        "A same-name plugin is already installed (possibly copied manually; its version differs from the catalog record or is unknown). Importing v\(plugin.approvedVersion) backs the old file up to Documents/PluginBackups/ first."))
         }
         .alert(isSelf ? L10n.t("卸载源+ 自己？", "Uninstall Sources+ Itself?")
                       : L10n.t("卸载插件？", "Uninstall Plugin?"),
@@ -1061,47 +1075,77 @@ struct PluginDetailView: View {
                 default:
                     EmptyView()
                 }
-            } else if !store.oneTapImportEnabled {
-                if let url = plugin.releasePageURL {
-                    Button(L10n.t("前往 Release 下载",
-                                  "Download from Release")) {
-                        openURL(url)
-                    }
-                    .buttonStyle(.borderedProminent)
-                }
-                Text(L10n.t("一键导入未开启（高级选项中可开启）。请在上游 Release 手动下载后，到 LiveContainer 模块页导入并签名。",
-                            "One-tap import is off (enable it in Advanced). Download manually from the upstream Release, then import and sign it in LiveContainer's Modules page."))
-                    .font(.footnote)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            } else if canImport {
-                switch state {
-                case .installedApproved:
-                    Button(L10n.t("已安装 v\(plugin.approvedVersion)",
-                                  "Installed v\(plugin.approvedVersion)")) {}
-                        .buttonStyle(.borderedProminent)
-                        .disabled(true)
-                    Button(L10n.t("重新导入", "Re-import")) { tapImport() }
+            } else {
+                // Primary action (import / Release link) and
+                // uninstall share one row: uninstall keeps a
+                // fixed width, primary takes the rest, split
+                // by a vertical divider. With nothing
+                // installed the primary fills the whole row.
+                HStack(alignment: .center, spacing: 12) {
+                    primaryAction
+                        .frame(maxWidth: .infinity)
+                    if state != .notInstalled {
+                        Divider()
+                            .frame(height: 28)
+                        Button(L10n.t("卸载", "Uninstall"),
+                               role: .destructive) {
+                            showingUninstall = true
+                        }
                         .buttonStyle(.bordered)
-                case .installedMarked, .installedUnknownVersion:
-                    Button(importButtonTitle) { tapImport() }
-                        .buttonStyle(.borderedProminent)
-                case .notInstalled:
-                    Button(L10n.t("导入 v\(plugin.approvedVersion)",
-                                  "Import v\(plugin.approvedVersion)")) {
+                        .frame(width: 88)
+                    }
+                }
+                if !store.oneTapImportEnabled {
+                    Text(L10n.t("一键导入未开启（高级选项中可开启）。请在上游 Release 手动下载后，到 LiveContainer 模块页导入并签名。",
+                                "One-tap import is off (enable it in Advanced). Download manually from the upstream Release, then import and sign it in LiveContainer's Modules page."))
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .multilineTextAlignment(.center)
+                }
+                if store.oneTapImportEnabled, canImport,
+                   case .installedApproved = state {
+                    Button(L10n.t("重新导入", "Re-import")) {
                         tapImport()
                     }
-                    .buttonStyle(.borderedProminent)
+                    .font(.footnote)
                 }
-            }
-            if state != .notInstalled && !importer.isBusy {
-                Button(L10n.t("卸载", "Uninstall"), role: .destructive) {
-                    showingUninstall = true
-                }
-                .buttonStyle(.bordered)
             }
         }
         .frame(maxWidth: .infinity)
+    }
+
+    @ViewBuilder
+    private var primaryAction: some View {
+        if !store.oneTapImportEnabled {
+            if let url = plugin.releasePageURL {
+                Button(L10n.t("前往 Release 下载",
+                              "Download from Release")) {
+                    openURL(url)
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+            }
+        } else if canImport {
+            switch state {
+            case .installedApproved:
+                Button(L10n.t("已安装 v\(plugin.approvedVersion)",
+                              "Installed v\(plugin.approvedVersion)")) {}
+                    .buttonStyle(.borderedProminent)
+                    .disabled(true)
+                    .frame(maxWidth: .infinity)
+            case .installedMarked, .installedUnknownVersion:
+                Button(importButtonTitle) { tapImport() }
+                    .buttonStyle(.borderedProminent)
+                    .frame(maxWidth: .infinity)
+            case .notInstalled:
+                Button(L10n.t("导入 v\(plugin.approvedVersion)",
+                              "Import v\(plugin.approvedVersion)")) {
+                    tapImport()
+                }
+                .buttonStyle(.borderedProminent)
+                .frame(maxWidth: .infinity)
+            }
+        }
     }
 
     private var importButtonTitle: String {
@@ -1111,8 +1155,8 @@ struct PluginDetailView: View {
             return L10n.t("更新到 v\(plugin.approvedVersion)",
                           "Update to v\(plugin.approvedVersion)")
         }
-        return L10n.t("导入批准版 v\(plugin.approvedVersion)",
-                      "Import Approved v\(plugin.approvedVersion)")
+        return L10n.t("导入 v\(plugin.approvedVersion)",
+                      "Import v\(plugin.approvedVersion)")
     }
 
     private func tapImport() {
@@ -1139,6 +1183,23 @@ struct PluginDetailView: View {
 
     private func proceedImport() {
         importer.start(plugin: plugin, store: store)
+    }
+
+    /// Whether the notes render taller than the collapsed
+    /// 6-line limit at the current width / Dynamic Type size.
+    /// Notes that fit exactly get no expand button.
+    private func releaseNotesNeedsExpand(_ text: String) -> Bool {
+        // ScrollView padding (16) + card padding (14), both sides.
+        let width = UIScreen.main.bounds.width - 60
+        guard width > 0 else { return text.count > 300 }
+        let font = UIFont.preferredFont(forTextStyle: .footnote)
+        let rect = (text as NSString).boundingRect(
+            with: CGSize(width: width,
+                         height: .greatestFiniteMagnitude),
+            options: [.usesLineFragmentOrigin, .usesFontLeading],
+            attributes: [.font: font],
+            context: nil)
+        return rect.height > font.lineHeight * 6 + 1
     }
 
     /// Best-effort upstream release notes for the approved
