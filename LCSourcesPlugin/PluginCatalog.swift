@@ -89,7 +89,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=94"
+    static let embeddedBuild = "LCPluginBuild=95"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -955,7 +955,7 @@ struct PluginDetailView: View {
                 actionSection
 
                 // Shown regardless of the one-tap import switch;
-                // collapsed to ~6 lines so long notes do not
+                // collapsed to ~10 lines so long notes do not
                 // bury the rest of the detail page.
                 if let releaseNotes, !releaseNotes.isEmpty {
                     VStack(alignment: .leading, spacing: 8) {
@@ -967,7 +967,7 @@ struct PluginDetailView: View {
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                             .textSelection(.enabled)
-                            .lineLimit(releaseNotesExpanded ? nil : 6)
+                            .lineLimit(releaseNotesExpanded ? nil : 10)
                             .frame(maxWidth: .infinity,
                                    alignment: .leading)
                         if releaseNotesNeedsExpand(releaseNotes) {
@@ -1074,54 +1074,48 @@ struct PluginDetailView: View {
         }
     }
 
+    /// One continuous segmented bar, same width as the info
+    /// and release-notes cards above/below: primary action on
+    /// the left, uninstall as a fixed-width segment on the
+    /// right, split by a hairline. It reads as a single
+    /// button but the two segments are separate tap targets.
     @ViewBuilder
     private var actionSection: some View {
         VStack(spacing: 10) {
             if importer.isBusy {
-                switch importer.phase {
-                case .downloading(let fraction):
-                    ProgressView(value: fraction) {
-                        Text(L10n.t("下载中 \(Int(fraction * 100))%",
-                                    "Downloading \(Int(fraction * 100))%"))
-                            .font(.subheadline)
-                    }
-                    Button(L10n.t("取消下载", "Cancel Download"),
-                           role: .destructive) { importer.cancel() }
-                case .working(let text):
-                    HStack(spacing: 10) {
-                        ProgressView()
-                        Text(text).font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                default:
-                    EmptyView()
-                }
+                busyBar
             } else {
-                // Primary action (import / Release link) and
-                // uninstall share one row: uninstall keeps a
-                // fixed width, primary takes the rest, split
-                // by a vertical divider. With nothing
-                // installed the primary fills the whole row.
-                HStack(alignment: .center, spacing: 12) {
-                    primaryAction
-                        .frame(maxWidth: .infinity)
+                HStack(spacing: 0) {
+                    primarySegment
                     if state != .notInstalled {
-                        Divider()
-                            .frame(height: 28)
-                        Button(L10n.t("卸载", "Uninstall"),
-                               role: .destructive) {
+                        Rectangle()
+                            .fill(Color.white.opacity(0.35))
+                            .frame(width: 1, height: 28)
+                        Button {
                             showingUninstall = true
+                        } label: {
+                            Text(L10n.t("卸载", "Uninstall"))
+                                .font(.body)
+                                .fontWeight(.semibold)
+                                .foregroundStyle(.red)
+                                .frame(width: 88, height: 52)
+                                .background(
+                                    Color(.secondarySystemGroupedBackground))
+                                .contentShape(Rectangle())
                         }
-                        .buttonStyle(.bordered)
-                        .frame(width: 88)
+                        .buttonStyle(.plain)
                     }
                 }
+                .frame(maxWidth: .infinity)
+                .background(primarySegmentColor)
+                .clipShape(RoundedRectangle(cornerRadius: 16))
                 if !store.oneTapImportEnabled {
                     Text(L10n.t("一键导入未开启（高级选项中可开启）。请在上游 Release 手动下载后，到 LiveContainer 模块页导入并签名。",
                                 "One-tap import is off (enable it in Advanced). Download manually from the upstream Release, then import and sign it in LiveContainer's Modules page."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .multilineTextAlignment(.center)
+                        .frame(maxWidth: .infinity)
                 }
                 if store.oneTapImportEnabled, canImport,
                    case .installedApproved = state {
@@ -1129,6 +1123,7 @@ struct PluginDetailView: View {
                         tapImport()
                     }
                     .font(.footnote)
+                    .frame(maxWidth: .infinity)
                 }
             }
         }
@@ -1136,37 +1131,104 @@ struct PluginDetailView: View {
     }
 
     @ViewBuilder
-    private var primaryAction: some View {
-        if !store.oneTapImportEnabled {
-            if let url = plugin.releasePageURL {
-                Button(L10n.t("前往 Release 下载",
-                              "Download from Release")) {
-                    openURL(url)
+    private var busyBar: some View {
+        Group {
+            switch importer.phase {
+            case .downloading(let fraction):
+                HStack(spacing: 0) {
+                    VStack(alignment: .leading, spacing: 6) {
+                        Text(L10n.t("下载中 \(Int(fraction * 100))%",
+                                    "Downloading \(Int(fraction * 100))%"))
+                            .font(.subheadline)
+                        ProgressView(value: fraction)
+                    }
+                    .padding(.horizontal, 16)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    Rectangle()
+                        .fill(Color.secondary.opacity(0.3))
+                        .frame(width: 1, height: 28)
+                    Button {
+                        importer.cancel()
+                    } label: {
+                        Text(L10n.t("取消", "Cancel"))
+                            .font(.body)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(.red)
+                            .frame(width: 88, height: 52)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
-            }
-        } else if canImport {
-            switch state {
-            case .installedApproved:
-                Button(L10n.t("已安装 v\(plugin.approvedVersion)",
-                              "Installed v\(plugin.approvedVersion)")) {}
-                    .buttonStyle(.borderedProminent)
-                    .disabled(true)
-                    .frame(maxWidth: .infinity)
-            case .installedMarked, .installedUnknownVersion:
-                Button(importButtonTitle) { tapImport() }
-                    .buttonStyle(.borderedProminent)
-                    .frame(maxWidth: .infinity)
-            case .notInstalled:
-                Button(L10n.t("导入 v\(plugin.approvedVersion)",
-                              "Import v\(plugin.approvedVersion)")) {
-                    tapImport()
+            case .working(let text):
+                HStack(spacing: 10) {
+                    ProgressView()
+                    Text(text).font(.subheadline)
+                        .foregroundStyle(.secondary)
+                    Spacer(minLength: 0)
                 }
-                .buttonStyle(.borderedProminent)
-                .frame(maxWidth: .infinity)
+                .padding(.horizontal, 16)
+                .frame(height: 52)
+            default:
+                EmptyView()
             }
         }
+        .frame(maxWidth: .infinity)
+        .background(Color(.secondarySystemGroupedBackground))
+        .clipShape(RoundedRectangle(cornerRadius: 16))
+    }
+
+    private var primarySegmentColor: Color {
+        if store.oneTapImportEnabled, canImport,
+           case .installedApproved = state {
+            return Color.secondary.opacity(0.18)
+        }
+        return Color(red: 0.145, green: 0.569, blue: 1)
+    }
+
+    @ViewBuilder
+    private var primarySegment: some View {
+        if !store.oneTapImportEnabled || !canImport {
+            if let url = plugin.releasePageURL {
+                segmentButton(
+                    title: L10n.t("前往 Release 下载",
+                                  "Download from Release"),
+                    enabled: true) { openURL(url) }
+            }
+        } else {
+            switch state {
+            case .installedApproved:
+                segmentButton(
+                    title: L10n.t("已安装 v\(plugin.approvedVersion)",
+                                  "Installed v\(plugin.approvedVersion)"),
+                    enabled: false) {}
+            case .installedMarked, .installedUnknownVersion:
+                segmentButton(title: importButtonTitle,
+                              enabled: true) { tapImport() }
+            case .notInstalled:
+                segmentButton(
+                    title: L10n.t("导入 v\(plugin.approvedVersion)",
+                                  "Import v\(plugin.approvedVersion)"),
+                    enabled: true) { tapImport() }
+            }
+        }
+    }
+
+    private func segmentButton(title: String, enabled: Bool,
+                               action: @escaping () -> Void)
+        -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.body)
+                .fontWeight(.semibold)
+                .foregroundStyle(enabled ? Color.white : Color.secondary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity)
+                .frame(height: 52)
+                .background(primarySegmentColor)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .disabled(!enabled)
     }
 
     private var importButtonTitle: String {
@@ -1207,7 +1269,7 @@ struct PluginDetailView: View {
     }
 
     /// Whether the notes render taller than the collapsed
-    /// 6-line limit at the current width / Dynamic Type size.
+    /// 10-line limit at the current width / Dynamic Type size.
     /// Notes that fit exactly get no expand button.
     private func releaseNotesNeedsExpand(_ text: String) -> Bool {
         // ScrollView padding (16) + card padding (14), both sides.
@@ -1220,7 +1282,7 @@ struct PluginDetailView: View {
             options: [.usesLineFragmentOrigin, .usesFontLeading],
             attributes: [.font: font],
             context: nil)
-        return rect.height > font.lineHeight * 6 + 1
+        return rect.height > font.lineHeight * 10 + 1
     }
 
     /// Best-effort upstream release notes for the approved

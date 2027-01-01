@@ -330,8 +330,14 @@ enum PluginHostSymbols {
                 "LiveContainer's signing method was not found; nothing was installed. Make sure LiveContainer is up to date."))
         }
         typealias Completion = @convention(block) (Bool, NSError?) -> Void
+        // The ObjC method returns NSProgress* at +0 (autoreleased).
+        // Declaring the return as AnyObject? makes Swift release it
+        // as if +1, over-releasing the progress object the signer
+        // still uses asynchronously -> crash inside signing
+        // (builds 92/94). Unmanaged matches the probe (build 88)
+        // exactly: no ownership taken, no extra release.
         typealias Fn = @convention(c) (AnyClass, Selector, NSArray,
-                                       Completion) -> AnyObject?
+                                       Completion) -> Unmanaged<AnyObject>?
         let fn = unsafeBitCast(method_getImplementation(method), to: Fn.self)
         try await withCheckedThrowingContinuation {
             (continuation: CheckedContinuation<Void, Error>) in
@@ -347,12 +353,13 @@ enum PluginHostSymbols {
                 resume(.failure(PluginImportError(L10n.t(
                     "签名超时，未移入。", "Signing timed out; nothing was installed."))))
             }
-            // Retain the returned NSProgress until completion:
-            // discarding it releases it immediately while signing
-            // is still in flight (suspected crash cause, build 92).
+            // takeUnretainedValue + Swift retain balances the +0
+            // return; the signer block also holds the progress.
+            // Keep our retain until completion, then drop it.
             var progress: AnyObject?
             progress = fn(cls, selector, [file] as NSArray) { ok, error in
                 _ = progress
+                progress = nil
                 if ok {
                     resume(.success(()))
                 } else {
@@ -360,7 +367,7 @@ enum PluginHostSymbols {
                         "签名失败，未移入。\(error?.localizedDescription ?? "")",
                         "Signing failed; nothing was installed. \(error?.localizedDescription ?? "")"))))
                 }
-            }
+            }?.takeUnretainedValue()
         }
     }
 }
