@@ -1,4 +1,4 @@
-// TEMPORARY signing probe (build 87, [test] only). Verifies whether a
+// TEMPORARY signing probe (build 88, [test] only). Verifies whether a
 // plugin can, at runtime inside LiveContainer:
 //   1. find + call LCPatchAppBundleFixupARM64eSlice (directory argument)
 //   2. call +[LCUtils signFilesWithURLs:completionHandler:]
@@ -18,6 +18,7 @@ struct SignProbeView: View {
     @State private var running = false
     @State private var markerExists = false
     @State private var installedExists = false
+    @State private var markerModified = ""
 
     private var documents: URL {
         FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -44,9 +45,12 @@ struct SignProbeView: View {
                     Divider()
                     Text("重启加载验证：把签好的 arm64 样本放进 UIAddOns，彻底重启 LiveContainer 后回此页看标记。")
                         .font(.footnote).foregroundStyle(.secondary)
-                    Text("标记文件：\(markerExists ? "存在（样本已被加载）" : "不存在")")
+                    Text("标记文件：\(markerExists ? "存在（样本已被加载）" : "不存在")\(markerModified)")
                     Text("UIAddOns 样本：\(installedExists ? "存在" : "不存在")")
                     HStack {
+                        Button("删标记") { deleteMarker() }
+                            .disabled(running)
+                        Spacer()
                         Button("放入 UIAddOns") { Task { await placeForRestart() } }
                             .disabled(running)
                         Spacer()
@@ -75,8 +79,23 @@ struct SignProbeView: View {
     }
 
     private func refreshState() {
-        markerExists = FileManager.default.fileExists(atPath: markerURL.path)
-        installedExists = FileManager.default.fileExists(atPath: installedURL.path)
+        let fm = FileManager.default
+        markerExists = fm.fileExists(atPath: markerURL.path)
+        installedExists = fm.fileExists(atPath: installedURL.path)
+        if markerExists,
+           let date = (try? fm.attributesOfItem(atPath: markerURL.path))?[.modificationDate] as? Date {
+            let fmt = DateFormatter()
+            fmt.dateFormat = "HH:mm:ss"
+            markerModified = "（修改于 \(fmt.string(from: date))）"
+        } else {
+            markerModified = ""
+        }
+    }
+
+    private func deleteMarker() {
+        try? FileManager.default.removeItem(at: markerURL)
+        report += "\n\n已删除标记文件（UIAddOns 样本未动）。彻底重启 LiveContainer 后回此页看标记是否重新出现。"
+        refreshState()
     }
 
     private func cleanup() {
@@ -100,7 +119,8 @@ struct SignProbeView: View {
         defer { running = false; refreshState() }
         var lines: [String] = []
         lines.append("=== 签名探针报告 ===")
-        lines.append("前提：未开 JIT（需人工确认）；无证书情况未覆盖。")
+        lines.append("前提：未开 JIT（需人工确认）；无证书情况未覆盖。对照组有效前提：UIAddOns 无样本、本次启动未加载过样本（先清理并重启再运行）。")
+        lines.append(probeUnsignedControl())
         lines.append(await probeSample(name: "arm64 thin", base64: ProbeSamples.arm64Base64))
         lines.append(await probeSample(name: "arm64+arm64e fat", base64: ProbeSamples.fatBase64))
         lines.append(await probeCorrupt())
@@ -144,6 +164,42 @@ struct SignProbeView: View {
         } catch {
             report = "移入 UIAddOns 失败：\(error)"
         }
+    }
+
+
+    /// Control: dlopen the original embedded arm64 sample WITHOUT the
+    /// patch/sign flow (only the CI adhoc signature). Expected to FAIL
+    /// without JIT; if it loads, signing was not what made the signed
+    /// sample load. Runs first, before any signed dlopen in this process.
+    private func probeUnsignedControl() -> String {
+        var out = ["", "--- 对照组：未签名原样本直接 dlopen ---"]
+        guard let data = Data(base64Encoded: ProbeSamples.arm64Base64), !data.isEmpty else {
+            out.append("样本为空：CI 未生成样本（validate.py 生成步骤失败？）")
+            return out.joined(separator: "\n")
+        }
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("probe-\(UUID().uuidString)")
+        let file = dir.appendingPathComponent("LCProbeSample.dylib")
+        do {
+            try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+            try data.write(to: file)
+        } catch {
+            out.append("写临时样本失败：\(error)")
+            return out.joined(separator: "\n")
+        }
+        out.append("checkCodeSignature（原样本）：\(checkSignature(file).map { "\($0)" } ?? "符号未找到")")
+        try? fm.removeItem(at: markerURL)
+        let handle = dlopen(file.path, RTLD_NOW | RTLD_LOCAL)
+        if handle != nil {
+            out.append("dlopen：成功（对照组预期失败——若此处成功，签名未起作用，结论需推翻）")
+            out.append("标记文件：\(fm.fileExists(atPath: markerURL.path) ? "已写（构造器运行）" : "未写")")
+            dlclose(handle)
+        } else {
+            let message = dlerror().map { String(cString: $0) } ?? "unknown"
+            out.append("dlopen：失败（预期）\(message)")
+            out.append("标记文件：\(fm.fileExists(atPath: markerURL.path) ? "已写（异常）" : "未写（预期）")")
+        }
+        return out.joined(separator: "\n")
     }
 
     private func probeSample(name: String, base64: String) async -> String {

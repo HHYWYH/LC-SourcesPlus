@@ -17,7 +17,7 @@ struct ContentView: View {
     @State private var selectedLocalApp: InstalledApp?
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
-    @State private var showingSignProbe = false  // TEMP probe build 87
+    @State private var showingSignProbe = false  // TEMP probe build 88
     @State private var showingHistory = false
     @State private var ignoreAllCount: Int?
     @State private var clearIgnoresCount: Int?
@@ -194,7 +194,7 @@ struct ContentView: View {
                 AdvancedOptionsView()
             }
             .sheet(isPresented: $showingSignProbe) {
-                SignProbeView()  // TEMP probe build 87
+                SignProbeView()  // TEMP probe build 88
             }
             .alert(L10n.t("无法调起安装", "Couldn't Start Install"), isPresented: Binding(
                 get: { installFailureEntry != nil },
@@ -320,7 +320,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (87)")
+            Text("v2.0.0 (88)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
