@@ -72,6 +72,10 @@ jobs:
           TITLE="源+ v${VERSION}"
           echo "Publishing release $TAG"
           if gh release view "$TAG" >/dev/null 2>&1; then
+            if [ "$GITHUB_EVENT_NAME" = push ]; then
+              echo "$TAG 已发布，请升版本号" >&2
+              exit 1
+            fi
             gh release upload "$TAG" LCSourcesPlus.dylib --clobber
             gh release edit "$TAG" --title "$TITLE" --notes-file RELEASE_NOTES.md --prerelease
           else
