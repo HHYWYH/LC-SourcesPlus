@@ -248,7 +248,10 @@ final class AppState: ObservableObject {
     /// persisted source list), entry building
     /// runs off-main, and when a cache exists the network pass
     /// publishes once at the end only if some source actually changed.
-    /// `forceNetwork` (pull-to-refresh) skips conditional revalidation.
+    /// `forceNetwork` (pull-to-refresh / manual refresh) skips
+    /// conditional revalidation and shows the updating indicator;
+    /// automatic loads are silent (no indicator), matching the
+    /// plugin catalog's silent refresh.
     func load(forceNetwork: Bool = false) async {
         if isLoading {
             // Remember the request; the running load repeats once.
@@ -262,7 +265,7 @@ final class AppState: ObservableObject {
         repeat {
             reloadRequested = false
             forceRequested = false
-            await performLoad(forceNetwork: force)
+            await performLoad(forceNetwork: force, silent: !force)
             force = forceRequested
         } while reloadRequested
     }
@@ -270,7 +273,7 @@ final class AppState: ObservableObject {
     private var reloadRequested = false
     private var forceRequested = false
 
-    private func performLoad(forceNetwork: Bool) async {
+    private func performLoad(forceNetwork: Bool, silent: Bool) async {
         defer { isRefreshing = false }
 
         // Instant cache pass, before discovery: reopening shows the
@@ -365,7 +368,7 @@ final class AppState: ObservableObject {
         // (hash compare; 304 and identical 200s are unchanged) or an
         // error state changed. Without a cache, publish progressively
         // so the first source to land shows immediately.
-        isRefreshing = true
+        if !silent { isRefreshing = true }
         var contentChanged = false
         typealias Outcome = (index: Int, result: Result<SourceService.FetchedSource, Error>)
         await withTaskGroup(of: Outcome.self) { group in
@@ -418,7 +421,7 @@ final class AppState: ObservableObject {
 
     /// Foreground check: avoid refetching sources on every scene
     /// activation (network only; the installed scan is never throttled).
-    func loadIfStale(minInterval: TimeInterval = 60) async {
+    func loadIfStale(minInterval: TimeInterval = 10 * 60) async {
         if let lastLoadedAt, Date().timeIntervalSince(lastLoadedAt) < minInterval, !entries.isEmpty {
             return
         }
@@ -487,7 +490,7 @@ final class AppState: ObservableObject {
     }
 
     /// Scene became active: always re-scan installed apps (returning from
-    /// LiveContainer after an install must not wait out the 60s source
+    /// LiveContainer after an install must not wait out the 10-minute source
     /// throttle), keep polling briefly if an install is pending, then do
     /// the throttled source refetch.
     func handleSceneBecameActive() async {
