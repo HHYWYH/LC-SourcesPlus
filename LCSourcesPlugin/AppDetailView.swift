@@ -582,7 +582,7 @@ struct AppDetailView: View {
 /// syntax, line breaks preserved), with long notes collapsed until
 /// expanded. Falls back to plain text if Markdown parsing fails, so
 /// malformed notes from a source can never blank the section.
-private struct ReleaseNotesText: View {
+struct ReleaseNotesText: View {
     let text: String
     /// Card background for the notes box. The detail-page section sits
     /// on the grouped page background, so it uses the secondary card

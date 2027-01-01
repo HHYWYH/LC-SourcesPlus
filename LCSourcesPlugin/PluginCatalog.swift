@@ -89,7 +89,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=98"
+    static let embeddedBuild = "LCPluginBuild=99"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -825,7 +825,6 @@ struct PluginDetailView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var importer = PluginImportController()
     @State private var releaseNotes: String?
-    @State private var releaseNotesExpanded = false
     @State private var showingOverwrite = false
     @State private var showingUninstall = false
     @State private var showingDone = false
@@ -865,40 +864,13 @@ struct PluginDetailView: View {
                                    alignment: .leading)
                     }
                 }
-                // Shown regardless of the one-tap import switch;
-                // collapsed to ~10 lines so long notes do not
-                // bury the rest of the detail page.
+                // Shown regardless of the one-tap import switch.
+                // Same component as the app detail page, so
+                // collapse behaviour and Markdown rendering match.
                 if let releaseNotes, !releaseNotes.isEmpty {
                     section(L10n.t("发布说明 · v\(plugin.approvedVersion)",
                                    "What's New · v\(plugin.approvedVersion)")) {
-                        VStack(alignment: .leading, spacing: 8) {
-                            Text(releaseNotes)
-                                .font(.body)
-                                .lineSpacing(4)
-                                .textSelection(.enabled)
-                                .lineLimit(releaseNotesExpanded ? nil : 10)
-                                .frame(maxWidth: .infinity,
-                                       alignment: .leading)
-                            if releaseNotesNeedsExpand(releaseNotes) {
-                                Button(releaseNotesExpanded
-                                       ? L10n.t("收起", "Show Less")
-                                       : L10n.t("展开全部", "Show All")) {
-                                    withAnimation {
-                                        releaseNotesExpanded.toggle()
-                                    }
-                                }
-                                .font(.subheadline)
-                                .fontWeight(.semibold)
-                                .buttonStyle(.plain)
-                                .foregroundStyle(
-                                    Color(red: 0.145, green: 0.569, blue: 1))
-                            }
-                        }
-                        .padding(14)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                        .background(
-                            Color(.secondarySystemGroupedBackground),
-                            in: RoundedRectangle(cornerRadius: 16))
+                        ReleaseNotesText(text: releaseNotes)
                     }
                 }
                 section(L10n.t("信息", "Information")) {
@@ -1332,23 +1304,6 @@ struct PluginDetailView: View {
 
     private func proceedImport() {
         importer.start(plugin: plugin, store: store)
-    }
-
-    /// Whether the notes render taller than the collapsed
-    /// 10-line limit at the current width / Dynamic Type size.
-    /// Notes that fit exactly get no expand button.
-    private func releaseNotesNeedsExpand(_ text: String) -> Bool {
-        // ScrollView padding (16) + card padding (14), both sides.
-        let width = UIScreen.main.bounds.width - 60
-        guard width > 0 else { return text.count > 300 }
-        let font = UIFont.preferredFont(forTextStyle: .body)
-        let rect = (text as NSString).boundingRect(
-            with: CGSize(width: width,
-                         height: .greatestFiniteMagnitude),
-            options: [.usesLineFragmentOrigin, .usesFontLeading],
-            attributes: [.font: font],
-            context: nil)
-        return rect.height > font.lineHeight * 10 + 1
     }
 
     /// Best-effort upstream release notes for the approved
