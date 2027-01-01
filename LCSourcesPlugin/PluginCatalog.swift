@@ -99,7 +99,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=2"
+    static let embeddedBuild = "LCPluginBuild=3"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -611,6 +611,16 @@ final class PluginCatalogStore: ObservableObject {
             plugin.approvedVersion, record.version) == .orderedDescending
     }
 
+    /// Installed version for the IPA-style update label
+    /// ("Update X -> Y"); nil when unknown.
+    func installedVersionText(_ plugin: CatalogPlugin) -> String? {
+        switch installStates[plugin.id] {
+        case .installedApproved(let version): return version
+        case .installedMarked(let version, _): return version
+        default: return installRecords[plugin.id]?.version
+        }
+    }
+
     func isUpdateIgnored(_ plugin: CatalogPlugin) -> Bool {
         ignoredPluginUpdates.contains(
             "\(plugin.id)|\(plugin.approvedVersion)")
@@ -830,8 +840,33 @@ struct PluginCatalogView: View {
                             PluginCard(
                                 plugin: plugin,
                                 state: store.installStates[plugin.id]
-                                    ?? .notInstalled) {
+                                    ?? .notInstalled,
+                                hasUpdate: store.hasUpdate(plugin),
+                                updateIgnored: store.hasRawUpdate(plugin)
+                                    && store.isUpdateIgnored(plugin),
+                                installedVersion:
+                                    store.installedVersionText(plugin)) {
                                 onOpen(plugin)
+                            }
+                            .contextMenu {
+                                // Same long-press ignore as IPA cards.
+                                if store.hasRawUpdate(plugin) {
+                                    if store.isUpdateIgnored(plugin) {
+                                        Button {
+                                            store.unignoreUpdate(plugin)
+                                        } label: {
+                                            Label(L10n.t("取消忽略此版本", "Unignore This Version"),
+                                                  systemImage: "bell")
+                                        }
+                                    } else {
+                                        Button {
+                                            store.ignoreUpdate(plugin)
+                                        } label: {
+                                            Label(L10n.t("忽略此版本", "Ignore This Version"),
+                                                  systemImage: "bell.slash")
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -1117,6 +1152,9 @@ struct PluginCard: View {
     @ObservedObject private var repoStars = RepoStars.shared
     let plugin: CatalogPlugin
     let state: PluginInstallState
+    var hasUpdate = false
+    var updateIgnored = false
+    var installedVersion: String?
     let onOpen: () -> Void
 
     var body: some View {
@@ -1175,6 +1213,29 @@ struct PluginCard: View {
                     .lineLimit(2)
                     .frame(maxWidth: .infinity, alignment: .leading)
             }
+            // IPA-style update capsule (AppCard): orange when an
+            // update is available, grey when ignored.
+            if updateIgnored {
+                Label(L10n.t("已忽略 v\(plugin.approvedVersion) 更新",
+                             "Ignored v\(plugin.approvedVersion)"),
+                      systemImage: "bell.slash")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.secondary.opacity(0.12),
+                                in: Capsule())
+            } else if hasUpdate {
+                Label(updateLabelText,
+                      systemImage: "arrow.up.circle.fill")
+                    .font(.caption)
+                    .fontWeight(.bold)
+                    .foregroundStyle(.orange)
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 4)
+                    .background(Color.orange.opacity(0.15),
+                                in: Capsule())
+            }
             HStack(alignment: .center, spacing: 8) {
                 HStack(spacing: 4) {
                     Text(plugin.placementLabel)
@@ -1189,30 +1250,59 @@ struct PluginCard: View {
                 .font(.caption)
                 .lineLimit(1)
                 Spacer(minLength: 8)
-                Text(state.label)
+                Text(hasUpdate
+                     ? L10n.t("更新", "Update") : state.label)
                     .font(.subheadline)
                     .fontWeight(.semibold)
-                    .foregroundStyle(state == .notInstalled
+                    .foregroundStyle(hasUpdate ? Color.orange
+                        : state == .notInstalled
                         ? Color(red: 0.145, green: 0.569, blue: 1)
                         : Color.secondary)
                     .padding(.horizontal, 16)
                     .padding(.vertical, 7)
-                    .background(Color.secondary.opacity(0.12),
+                    .background(hasUpdate
+                        ? Color.orange.opacity(0.18)
+                        : Color.secondary.opacity(0.12),
                                 in: Capsule())
             }
         }
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(
-            RoundedRectangle(cornerRadius: 20)
-                .fill(Color(.secondarySystemGroupedBackground))
-                .overlay(
-                    RoundedRectangle(cornerRadius: 20)
-                        .stroke(Color.primary.opacity(0.06), lineWidth: 1))
-                .shadow(color: Color.black.opacity(0.04),
-                        radius: 8, x: 0, y: 2))
+        .background(cardBackground)
         .contentShape(RoundedRectangle(cornerRadius: 20))
         .onTapGesture { onOpen() }
+    }
+
+    private var updateLabelText: String {
+        if let installedVersion {
+            return L10n.t(
+                "可更新 \(installedVersion) → \(plugin.approvedVersion)",
+                "Update \(installedVersion) → \(plugin.approvedVersion)")
+        }
+        return L10n.t("可更新 · 本地版本未知",
+                      "Update available · local version unknown")
+    }
+
+    // Same gradient tint as AppCard: orange with an update,
+    // blue otherwise.
+    private var cardBackground: some View {
+        RoundedRectangle(cornerRadius: 20)
+            .fill(Color(.secondarySystemGroupedBackground))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .fill(LinearGradient(
+                        colors: [tintColor.opacity(0.07), Color.clear],
+                        startPoint: .topLeading,
+                        endPoint: .bottomTrailing)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 20)
+                    .stroke(Color.primary.opacity(0.06), lineWidth: 1))
+            .shadow(color: Color.black.opacity(0.04),
+                    radius: 8, x: 0, y: 2)
+    }
+
+    private var tintColor: Color {
+        hasUpdate ? .orange : Color(red: 0.145, green: 0.569, blue: 1)
     }
 }
 
@@ -1505,10 +1595,28 @@ struct PluginDetailView: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(3)
                 }
+                if store.hasUpdate(plugin) {
+                    Label(detailUpdateText,
+                          systemImage: "arrow.up.circle.fill")
+                        .font(.caption)
+                        .fontWeight(.bold)
+                        .foregroundStyle(.orange)
+                        .padding(.top, 2)
+                }
             }
             .onAppear { repoStars.request(plugin.repo) }
             Spacer(minLength: 0)
         }
+    }
+
+    private var detailUpdateText: String {
+        if let installed = store.installedVersionText(plugin) {
+            return L10n.t(
+                "可更新 \(installed) → \(plugin.approvedVersion)",
+                "Update \(installed) → \(plugin.approvedVersion)")
+        }
+        return L10n.t("可更新 · 本地版本未知",
+                      "Update available · local version unknown")
     }
 
     private var chipsRow: some View {
@@ -1763,9 +1871,7 @@ struct PluginDetailView: View {
     }
 
     private var importButtonTitle: String {
-        if let record = store.installRecord(for: plugin.id),
-           VersionComparator.compare(plugin.approvedVersion, record.version)
-               == .orderedDescending {
+        if store.hasRawUpdate(plugin) {
             return L10n.t("更新到 v\(plugin.approvedVersion)",
                           "Update to v\(plugin.approvedVersion)")
         }
