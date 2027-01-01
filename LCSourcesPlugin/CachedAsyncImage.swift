@@ -6,7 +6,11 @@ import UIKit
 /// Non-generic with an AnyView box: a generic Content parameter
 /// could not be inferred at switch-based call sites.
 struct CachedAsyncImage: View {
-    private static let memory = NSCache<NSURL, UIImage>()
+    private static let memory: NSCache<NSURL, UIImage> = {
+        let cache = NSCache<NSURL, UIImage>()
+        cache.totalCostLimit = 64 * 1024 * 1024
+        return cache
+    }()
     enum Phase {
         case empty
         case success(Image)
@@ -34,7 +38,12 @@ struct CachedAsyncImage: View {
                     let (data, _) = try await SourceService.imageSession.data(from: url)
                     if let raw = UIImage(data: data),
                        let ready = await raw.byPreparingForDisplay() {
-                        Self.memory.setObject(ready, forKey: url as NSURL)
+                        let cost = Int(ready.size.width
+                            * ready.size.height
+                            * ready.scale * ready.scale * 4)
+                        Self.memory.setObject(ready,
+                                              forKey: url as NSURL,
+                                              cost: cost)
                         phase = .success(Image(uiImage: ready))
                     } else {
                         phase = .failure

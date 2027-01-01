@@ -43,6 +43,17 @@ enum PluginPaths {
     static func installURL(for plugin: CatalogPlugin) -> URL? {
         addOns?.appendingPathComponent(plugin.installName)
     }
+    /// Disabled plugins park here, outside every load path.
+    static var disabledDir: URL? {
+        documents?.appendingPathComponent("PluginDisabled")
+    }
+    static func disabledURL(for plugin: CatalogPlugin) -> URL? {
+        disabledDir?.appendingPathComponent(
+            plugin.installName + ".off")
+    }
+    static func backupURL(for plugin: CatalogPlugin) -> URL? {
+        backups?.appendingPathComponent(plugin.installName + ".bak")
+    }
     /// Mirror copies other plugins may have made (e.g. LC高级后台
     /// mirrors UIAddOns -> Tweaks/global for guest capture).
     static func mirrorURLs(for plugin: CatalogPlugin) -> [URL] {
@@ -185,6 +196,9 @@ final class PluginImportController: ObservableObject {
             toBackUp.append(URL(fileURLWithPath: record.path))
         }
         toBackUp.append(destination)
+        if let parked = PluginPaths.disabledURL(for: plugin) {
+            toBackUp.append(parked)
+        }
         toBackUp.append(contentsOf: store.duplicateFiles(of: plugin))
         var seen = Set<String>()
         // Roll back on any failure after backing up: a failed

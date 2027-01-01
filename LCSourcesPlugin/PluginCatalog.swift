@@ -93,7 +93,7 @@ final class PluginCatalogStore: ObservableObject {
     static func isSafeDataPath(_ path: String) -> Bool {
         let blocked: Set<String> = [
             "Tweaks", "Applications", "Data", "SideStore",
-            "SideStoreTranslator", "LCOrbit", "PluginBackups",
+            "SideStoreTranslator", "LCOrbit", "PluginBackups", "PluginDisabled",
             "PluginImport.log",
         ]
         let parts = path.split(separator: "/",
@@ -238,7 +238,9 @@ final class PluginCatalogStore: ObservableObject {
     func installedConflicts(of plugin: CatalogPlugin) -> [String] {
         plugin.conflicts.compactMap { id in
             guard let other = plugins.first(where: { $0.id == id }),
-                  (installStates[id] ?? .notInstalled) != .notInstalled
+                  let state = installStates[id],
+                  state != .notInstalled,
+                  !isDisabled(state)
             else { return nil }
             return other.name
         }
@@ -251,6 +253,9 @@ final class PluginCatalogStore: ObservableObject {
         var removed = false
         var targets = PluginPaths.mirrorURLs(for: plugin)
         if let url = PluginPaths.installURL(for: plugin) {
+            targets.append(url)
+        }
+        if let url = PluginPaths.disabledURL(for: plugin) {
             targets.append(url)
         }
         if let record = installRecords[plugin.id] {
@@ -270,6 +275,102 @@ final class PluginCatalogStore: ObservableObject {
         // the post-uninstall dialog; nothing is scheduled here.
         refreshInstallStates()
         return removed
+    }
+
+    func isDisabled(_ state: PluginInstallState) -> Bool {
+        if case .disabled = state { return true }
+        return false
+    }
+
+    /// Move the plugin out of UIAddOns (disable) or back in
+    /// (enable). Mirrors are deleted on disable so guest-side
+    /// copies stop loading too. Takes effect after a full
+    /// LiveContainer restart; the running copy cannot unload.
+    @discardableResult
+    func setEnabled(_ enabled: Bool,
+                    for plugin: CatalogPlugin) -> Bool {
+        guard let active = PluginPaths.installURL(for: plugin),
+              let parked = PluginPaths.disabledURL(for: plugin),
+              let dir = enabled ? PluginPaths.addOns
+                                : PluginPaths.disabledDir
+        else { return false }
+        let from = enabled ? parked : active
+        let to = enabled ? active : parked
+        guard FileManager.default.fileExists(atPath: from.path),
+              !FileManager.default.fileExists(atPath: to.path)
+        else { return false }
+        do {
+            try FileManager.default.createDirectory(
+                at: dir, withIntermediateDirectories: true)
+            try FileManager.default.moveItem(at: from, to: to)
+        } catch { return false }
+        if !enabled {
+            for mirror in PluginPaths.mirrorURLs(for: plugin) {
+                try? FileManager.default.removeItem(at: mirror)
+            }
+        }
+        refreshInstallStates()
+        return true
+    }
+
+    func hasBackup(_ plugin: CatalogPlugin) -> Bool {
+        guard let backup = PluginPaths.backupURL(for: plugin)
+        else { return false }
+        return FileManager.default.fileExists(atPath: backup.path)
+    }
+
+    /// Restore the previous version from PluginBackups. The
+    /// current file (active or parked) is swapped into the
+    /// backup slot first, so restoring again undoes it; any
+    /// failure rolls every move back. The install record is
+    /// dropped: it described the replaced version.
+    @discardableResult
+    func restoreBackup(_ plugin: CatalogPlugin) -> Bool {
+        guard let backup = PluginPaths.backupURL(for: plugin),
+              let destination = PluginPaths.installURL(for: plugin),
+              let addOns = PluginPaths.addOns,
+              FileManager.default.fileExists(atPath: backup.path)
+        else { return false }
+        let current = [destination,
+                       PluginPaths.disabledURL(for: plugin)]
+            .compactMap { $0 }
+            .first {
+                FileManager.default.fileExists(atPath: $0.path)
+            }
+        var moved: [(from: URL, to: URL)] = []
+        do {
+            try FileManager.default.createDirectory(
+                at: addOns, withIntermediateDirectories: true)
+            if let current {
+                let swap = backup.deletingLastPathComponent()
+                    .appendingPathComponent(
+                        ".swap-\(UUID().uuidString)")
+                try FileManager.default.moveItem(at: current,
+                                                 to: swap)
+                moved.append((current, swap))
+                try FileManager.default.moveItem(at: backup,
+                                                 to: destination)
+                moved.append((backup, destination))
+                try FileManager.default.moveItem(at: swap,
+                                                 to: backup)
+                moved.append((swap, backup))
+            } else {
+                try FileManager.default.moveItem(at: backup,
+                                                 to: destination)
+                moved.append((backup, destination))
+            }
+        } catch {
+            PluginFileRollback.restore(moved)
+            return false
+        }
+        for mirror in PluginPaths.mirrorURLs(for: plugin) {
+            try? FileManager.default.removeItem(at: mirror)
+        }
+        if installRecords.removeValue(forKey: plugin.id) != nil {
+            persistRecords()
+        }
+        refreshInstallStates()
+        return true
     }
 
     private var hasLoaded = false
@@ -430,7 +531,23 @@ final class PluginCatalogStore: ObservableObject {
         var states: [String: PluginInstallState] = [:]
         for plugin in plugins {
             guard let fileUUIDs = uuidsByFileName[plugin.installName] else {
-                states[plugin.id] = .notInstalled
+                // Parked copy: installed but disabled, never
+                // reported as not installed.
+                if let parked = PluginPaths.disabledURL(for: plugin),
+                   FileManager.default.fileExists(atPath: parked.path) {
+                    let approved = Set(plugin.approvedUUIDs)
+                    if !cachedUUIDs(parked).isDisjoint(with: approved) {
+                        states[plugin.id] =
+                            .disabled(label: plugin.approvedVersion)
+                    } else if let marker = cachedMarker(parked) {
+                        states[plugin.id] =
+                            .disabled(label: marker.version)
+                    } else {
+                        states[plugin.id] = .disabled(label: "")
+                    }
+                } else {
+                    states[plugin.id] = .notInstalled
+                }
                 continue
             }
             let approved = Set(plugin.approvedUUIDs)
@@ -476,7 +593,7 @@ final class PluginCatalogStore: ObservableObject {
             else { return true }
             return isNewer(plugin, thanVersion: record.version,
                            build: record.build)
-        case .installedApproved:
+        case .installedApproved, .disabled:
             return false
         case .installedMarked(let version, let build):
             return isNewer(plugin, thanVersion: version,

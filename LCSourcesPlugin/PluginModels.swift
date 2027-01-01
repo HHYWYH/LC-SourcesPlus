@@ -109,7 +109,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=8"
+    static let embeddedBuild = "LCPluginBuild=9"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -154,6 +154,9 @@ enum PluginInstallState: Equatable {
     case installedApproved(version: String)
     case installedMarked(version: String, build: String?)
     case installedUnknownVersion
+    /// Parked outside UIAddOns (PluginDisabled/*.off); label
+    /// carries the version text when known.
+    case disabled(label: String)
 
     var label: String {
         switch self {
@@ -169,6 +172,10 @@ enum PluginInstallState: Equatable {
             return L10n.t("已安装 v\(version)", "Installed v\(version)")
         case .installedUnknownVersion:
             return L10n.t("本地安装 · 版本未知", "Local install · unknown version")
+        case .disabled(let version):
+            return version.isEmpty
+                ? L10n.t("已停用", "Disabled")
+                : L10n.t("已停用 v\(version)", "Disabled v\(version)")
         }
     }
 }

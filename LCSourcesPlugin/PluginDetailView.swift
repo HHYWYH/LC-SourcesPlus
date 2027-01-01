@@ -15,6 +15,9 @@ struct PluginDetailView: View {
     @State private var showingUninstalled = false
     @State private var showingUninstallExit = false
     @State private var alertMessage: String?
+    @State private var showingToggle = false
+    @State private var showingRestore = false
+    @State private var showingRestartHint = false
     @State private var importLogText: String?
 
     private var canImport: Bool {
@@ -219,6 +222,54 @@ struct PluginDetailView: View {
         } message: {
             Text(L10n.t("文件已删除，退出后重新打开 LiveContainer 真正消失。",
                         "Files deleted. Exit and reopen LiveContainer for the plugin to disappear."))
+        }
+        .alert(store.isDisabled(state)
+               ? L10n.t("启用插件？", "Enable Plugin?")
+               : L10n.t("停用插件？", "Disable Plugin?"),
+               isPresented: $showingToggle) {
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(store.isDisabled(state)
+                   ? L10n.t("启用", "Enable")
+                   : L10n.t("停用", "Disable")) {
+                if store.setEnabled(store.isDisabled(state),
+                                    for: plugin) {
+                    showingRestartHint = true
+                } else {
+                    alertMessage = L10n.t(
+                        "操作失败，文件未移动。",
+                        "Failed; no file was moved.")
+                }
+            }
+        } message: {
+            Text(store.isDisabled(state)
+                ? L10n.t("将把插件文件移回 Tweaks/UIAddOns，彻底重启 LiveContainer 后生效。",
+                         "Moves the plugin file back into Tweaks/UIAddOns; takes effect after fully restarting LiveContainer.")
+                : L10n.t("将把插件文件移出 Tweaks/UIAddOns（不删除），镜像副本一并移除。正在运行的插件无法热卸载，彻底重启 LiveContainer 后才真正停用。排查插件冲突时可用。",
+                         "Moves the plugin file out of Tweaks/UIAddOns without deleting it, and removes mirror copies. A running plugin cannot be hot-unloaded; fully restart LiveContainer for it to stop. Useful when isolating plugin conflicts."))
+        }
+        .alert(L10n.t("回退到上一版？", "Restore Previous Version?"),
+               isPresented: $showingRestore) {
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {}
+            Button(L10n.t("回退", "Restore")) {
+                if store.restoreBackup(plugin) {
+                    showingRestartHint = true
+                } else {
+                    alertMessage = L10n.t(
+                        "回退失败，当前文件未被替换。",
+                        "Restore failed; the current file was not replaced.")
+                }
+            }
+        } message: {
+            Text(L10n.t("将用 Documents/PluginBackups/ 里的上一版替换当前文件；当前文件会先存入备份，再次回退即可换回。彻底重启 LiveContainer 后生效。",
+                        "Replaces the current file with the previous version from Documents/PluginBackups/; the current file is saved into the backup first, so restoring again swaps back. Takes effect after fully restarting LiveContainer."))
+        }
+        .alert(L10n.t("重启后生效", "Restart to Apply"),
+               isPresented: $showingRestartHint) {
+            Button(L10n.t("立即退出", "Exit Now")) { store.exitNow() }
+            Button(L10n.t("稍后", "Later"), role: .cancel) {}
+        } message: {
+            Text(L10n.t("退出后重新打开 LiveContainer 生效。",
+                        "Exit and reopen LiveContainer to apply."))
         }
         .alert(L10n.t("上次导入日志", "Last Import Log"),
                isPresented: Binding(get: { importLogText != nil },
@@ -445,6 +496,28 @@ struct PluginDetailView: View {
                     .font(.footnote)
                     .frame(maxWidth: .infinity)
                 }
+                if state != .notInstalled || store.hasBackup(plugin) {
+                    HStack(spacing: 10) {
+                        if state != .notInstalled, !isSelf {
+                            secondaryButton(
+                                title: store.isDisabled(state)
+                                    ? L10n.t("启用", "Enable")
+                                    : L10n.t("停用", "Disable"),
+                                icon: store.isDisabled(state)
+                                    ? "play.circle" : "pause.circle") {
+                                showingToggle = true
+                            }
+                        }
+                        if store.hasBackup(plugin) {
+                            secondaryButton(
+                                title: L10n.t("回退上一版",
+                                              "Restore Previous"),
+                                icon: "arrow.uturn.backward") {
+                                showingRestore = true
+                            }
+                        }
+                    }
+                }
                 if store.hasRawUpdate(plugin) {
                     let ignored = store.isUpdateIgnored(plugin)
                     Button {
@@ -532,7 +605,8 @@ struct PluginDetailView: View {
                                   "Installed v\(plugin.approvedVersion)"),
                     icon: "checkmark.circle.fill",
                     enabled: false) {}
-            case .installedMarked, .installedUnknownVersion:
+            case .installedMarked, .installedUnknownVersion,
+                 .disabled:
                 mainButton(title: importButtonTitle,
                            icon: "arrow.down.app",
                            enabled: true) { tapImport() }
@@ -544,6 +618,23 @@ struct PluginDetailView: View {
                     enabled: true) { tapImport() }
             }
         }
+    }
+
+    private func secondaryButton(title: String, icon: String,
+                                 action: @escaping () -> Void)
+        -> some View {
+        Button(action: action) {
+            Label(title, systemImage: icon)
+                .font(.subheadline)
+                .fontWeight(.semibold)
+                .foregroundStyle(.primary)
+                .lineLimit(1)
+                .frame(maxWidth: .infinity, minHeight: 26)
+                .padding(.vertical, 10)
+                .background(Color.secondary.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 14))
+        }
+        .buttonStyle(.plain)
     }
 
     private func mainButton(title: String, icon: String, enabled: Bool,

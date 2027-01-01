@@ -97,6 +97,34 @@ struct PluginCatalogView: View {
                                 onOpen(plugin)
                             }
                             .contextMenu {
+                                let state = store.installStates[plugin.id]
+                                    ?? .notInstalled
+                                if state != .notInstalled,
+                                   plugin.id != "sources-plus" {
+                                    Button {
+                                        store.setEnabled(
+                                            store.isDisabled(state),
+                                            for: plugin)
+                                    } label: {
+                                        Label(store.isDisabled(state)
+                                              ? L10n.t("启用（重启后生效）",
+                                                       "Enable (restart to apply)")
+                                              : L10n.t("停用（重启后生效）",
+                                                       "Disable (restart to apply)"),
+                                              systemImage: store.isDisabled(state)
+                                                  ? "play.circle"
+                                                  : "pause.circle")
+                                    }
+                                }
+                                if store.hasBackup(plugin) {
+                                    Button {
+                                        store.restoreBackup(plugin)
+                                    } label: {
+                                        Label(L10n.t("回退上一版（重启后生效）",
+                                                     "Restore Previous (restart to apply)"),
+                                              systemImage: "arrow.uturn.backward")
+                                    }
+                                }
                                 // Same long-press ignore as IPA cards.
                                 if store.hasRawUpdate(plugin) {
                                     if store.isUpdateIgnored(plugin) {

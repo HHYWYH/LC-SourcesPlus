@@ -15,7 +15,7 @@
 __attribute__((used, visibility("default")))
 const char *const LCSourcesPlusVersionMarker = "LCPluginVersion=2.1.0";
 __attribute__((used, visibility("default")))
-const char *const LCSourcesPlusBuildMarker = "LCPluginBuild=8";
+const char *const LCSourcesPlusBuildMarker = "LCPluginBuild=9";
 
 extern UIViewController *LCSourcesPlusAddOnTabViewController(void);
 extern void LCSourcesPlusStart(void);
