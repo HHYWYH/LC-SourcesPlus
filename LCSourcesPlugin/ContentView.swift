@@ -346,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (114)")
+            Text("v2.0.0 (115)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -413,11 +413,10 @@ struct ContentView: View {
                     .lineLimit(1)
             }
             // Single plugin source: source filtering is
-            // meaningless on the plugins page. Keep the slot
-            // (opacity 0) so the bar does not jump.
-            .opacity(selectedCategory == Self.pluginsCategory ? 0 : 1)
+            // meaningless on the plugins page. Keep it
+            // visible but greyed out and unresponsive.
+            .foregroundStyle(selectedCategory == Self.pluginsCategory ? Color.secondary : Color.accentColor)
             .disabled(selectedCategory == Self.pluginsCategory)
-            .accessibilityHidden(selectedCategory == Self.pluginsCategory)
             Menu {
                 ForEach(EntrySortOrder.allCases, id: \.self) { order in
                     Button {
