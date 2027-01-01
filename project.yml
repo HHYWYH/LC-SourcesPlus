@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.0.0"
-    CURRENT_PROJECT_VERSION: "88"
+    CURRENT_PROJECT_VERSION: "89"
 targets:
   LCSourcesPlus:
     type: library.dynamic
@@ -47,4 +47,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-# build 88 test: signing probe unsigned control
+# build 89 test: remove signing probe
