@@ -346,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (112)")
+            Text("v2.0.0 (113)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -578,7 +578,8 @@ struct ContentView: View {
     private func content(_ derived: Derived) -> some View {
         if selectedCategory == Self.pluginsCategory
             && pluginStore.pluginSourceEnabled {
-            PluginCatalogView(store: pluginStore, searchText: searchText) {
+            PluginCatalogView(store: pluginStore, searchText: searchText,
+                              sortOrder: state.sortOrder) {
                 selectedPlugin = $0
             }
         } else if state.isLoading && state.entries.isEmpty {

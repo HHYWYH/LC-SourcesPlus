@@ -96,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=112"
+    static let embeddedBuild = "LCPluginBuild=113"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -473,6 +473,11 @@ final class PluginCatalogStore: ObservableObject {
             loadFailed = false
             AppDefaults.store.set(data, forKey: Self.cacheKey)
             refreshInstallStates()
+        } catch is CancellationError {
+            // SwiftUI cancels the .refreshable task when the
+            // view re-renders (isLoading flips); that is not a
+            // network failure and must not flag the cache.
+            return
         } catch {
             loadFailed = plugins.isEmpty
             usingCache = !plugins.isEmpty
@@ -741,6 +746,7 @@ extension MachOUUIDs {
 struct PluginCatalogView: View {
     @ObservedObject var store: PluginCatalogStore
     let searchText: String
+    let sortOrder: EntrySortOrder
     let onOpen: (CatalogPlugin) -> Void
 
     private var visible: [CatalogPlugin] {
@@ -751,10 +757,29 @@ struct PluginCatalogView: View {
                     + (plugin.localizedDescription ?? ""))
                     .lowercased().contains(query)
             }
-        // Plugins with an available (non-ignored) update pin to
-        // the top; catalog order is preserved within each group.
-        return filtered.filter { store.hasUpdate($0) }
-            + filtered.filter { !store.hasUpdate($0) }
+        // Apply the shared sort order, then pin plugins with
+        // an available (non-ignored) update to the top.
+        let sorted: [CatalogPlugin]
+        switch sortOrder {
+        case .stars:
+            sorted = filtered.sorted {
+                ($0.stars ?? -1) > ($1.stars ?? -1)
+            }
+        case .name, .size:
+            // Catalog carries no asset size; name order is the
+            // closest deterministic fallback for size.
+            sorted = filtered.sorted {
+                $0.name.localizedCaseInsensitiveCompare($1.name)
+                    == .orderedAscending
+            }
+        case .recentlyUpdated:
+            sorted = filtered.sorted {
+                ($0.approvedPublishedAt ?? "")
+                    > ($1.approvedPublishedAt ?? "")
+            }
+        }
+        return sorted.filter { store.hasUpdate($0) }
+            + sorted.filter { !store.hasUpdate($0) }
     }
 
     var body: some View {
@@ -806,7 +831,12 @@ struct PluginCatalogView: View {
                     .padding(.horizontal, 16)
                     .padding(.vertical, 12)
                 }
-                .refreshable { await store.refresh(force: true) }
+                .refreshable {
+                    // Unstructured task: .refreshable cancels its
+                    // own task on re-render, which aborted the
+                    // fetch and showed the cache notice.
+                    await Task { await store.refresh(force: true) }.value
+                }
                 .overlay(alignment: .bottom) {
                     if store.usingCache {
                         Text(L10n.t("目录更新失败，显示本地缓存",
