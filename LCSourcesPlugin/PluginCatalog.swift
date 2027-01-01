@@ -401,6 +401,7 @@ final class PluginCatalogStore: ObservableObject {
     }
 
     private var hasLoaded = false
+    private var lastRefreshAt: Date?
 
     func loadIfNeeded() async {
         guard !hasLoaded else { return }
@@ -413,6 +414,22 @@ final class PluginCatalogStore: ObservableObject {
             refreshInstallStates()
         }
         await refresh()
+    }
+
+    /// Entering the Sources+ page auto-refreshes IPA sources;
+    /// pull the plugin catalog along, throttled to once per
+    /// 10 minutes so tab switching does not spam requests.
+    /// Force (CDN-busting) like manual refresh, otherwise the
+    /// ~5 min CDN cache would serve the stale catalog.
+    /// Failure keeps the previous list (refresh handles it).
+    func refreshIfStale(minInterval: TimeInterval = 600) async {
+        guard pluginSourceEnabled else { return }
+        if let lastRefreshAt,
+           Date().timeIntervalSince(lastRefreshAt) < minInterval,
+           !plugins.isEmpty {
+            return
+        }
+        await refresh(force: true)
     }
 
     /// Manual refresh bypasses both the local cache and the
@@ -449,6 +466,7 @@ final class PluginCatalogStore: ObservableObject {
                 return
             }
             plugins = parsed
+            lastRefreshAt = Date()
             usingCache = false
             loadFailed = false
             AppDefaults.store.set(data, forKey: Self.cacheKey)

@@ -95,7 +95,13 @@ final class SourcesPlusCoordinator {
 
     private func refreshOnEnter() {
         if didInitialLoad {
-            Task { await AppState.shared.handleSceneBecameActive() }
+            Task {
+                async let apps: Void =
+                    AppState.shared.handleSceneBecameActive()
+                async let catalog: Void =
+                    PluginCatalogStore.shared.refreshIfStale()
+                _ = await (apps, catalog)
+            }
         } else {
             didInitialLoad = true
             Task { await AppState.shared.load() }
