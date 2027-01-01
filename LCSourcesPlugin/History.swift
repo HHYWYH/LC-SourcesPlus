@@ -198,11 +198,7 @@ final class HistoryStore: ObservableObject {
             }
         }
         if changed {
-            if let pluginSourceEnabled = backup.p {
-            PluginCatalogStore.shared
-                .setPluginSourceEnabled(pluginSourceEnabled)
-        }
-        sources.sort {
+            sources.sort {
                 $0.name.localizedCaseInsensitiveCompare($1.name)
                     == .orderedAscending
             }
