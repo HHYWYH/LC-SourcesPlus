@@ -89,7 +89,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=93"
+    static let embeddedBuild = "LCPluginBuild=94"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -831,6 +831,7 @@ struct PluginDetailView: View {
     @State private var showingDone = false
     @State private var showingUninstalled = false
     @State private var alertMessage: String?
+    @State private var importLogText: String?
 
     private var canImport: Bool {
         plugin.placement == "uiaddons" && plugin.status == "active"
@@ -991,6 +992,13 @@ struct PluginDetailView: View {
                             "The catalog only lists plugins; binaries come from the author's upstream releases. Catalog records cover source and asset checks only; they are not a safety guarantee and do not mean each version was device-tested. Decide for yourself whether to install.\n\nCrash rescue: \(PluginPaths.rescueText)"))
                     .font(.footnote)
                     .foregroundStyle(.secondary)
+
+                if let log = PluginImportLog.read(), !log.isEmpty {
+                    Button(L10n.t("查看上次导入日志", "View Last Import Log")) {
+                        importLogText = log
+                    }
+                    .font(.footnote)
+                }
             }
             .padding(16)
         }
@@ -1043,6 +1051,19 @@ struct PluginDetailView: View {
         } message: {
             Text(L10n.t("文件已删除，彻底重启 LiveContainer 后真正消失。",
                         "Files deleted. Fully restart LiveContainer for the plugin to disappear."))
+        }
+        .alert(L10n.t("上次导入日志", "Last Import Log"),
+               isPresented: Binding(get: { importLogText != nil },
+                                    set: { if !$0 { importLogText = nil } })) {
+            Button(L10n.t("复制", "Copy")) {
+                UIPasteboard.general.string = importLogText
+                importLogText = nil
+            }
+            Button(L10n.t("好", "OK"), role: .cancel) {
+                importLogText = nil
+            }
+        } message: {
+            Text(importLogText ?? "")
         }
         .alert(L10n.t("导入失败", "Import Failed"),
                isPresented: Binding(get: { alertMessage != nil },

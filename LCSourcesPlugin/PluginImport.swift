@@ -91,6 +91,7 @@ final class PluginImportController: ObservableObject {
             } catch is CancellationError {
                 self.phase = .idle
             } catch let error as PluginImportError {
+                PluginImportLog.step("failed: \(error.message)")
                 self.phase = .failed(error.message)
             } catch {
                 self.phase = .failed(error.localizedDescription)
@@ -124,7 +125,10 @@ final class PluginImportController: ObservableObject {
         defer { try? FileManager.default.removeItem(at: work) }
         let staged = work.appendingPathComponent(plugin.installName)
 
+        PluginImportLog.reset(plugin: plugin)
+        PluginImportLog.step("download start")
         try await download(assetURL, to: staged)
+        PluginImportLog.step("download done")
         try Task.checkCancellation()
 
         phase = .working(L10n.t("校验文件…", "Verifying…"))
@@ -136,6 +140,7 @@ final class PluginImportController: ObservableObject {
                 "下载文件与目录记录的哈希不一致，已中止，未移入。可能是上游资产已变更，待目录更新记录。",
                 "Downloaded file does not match the catalog-recorded hash; aborted, nothing was installed. The upstream asset may have changed and the catalog record needs updating."))
         }
+        PluginImportLog.step("hash ok")
         guard MachOUUIDs.isDylib(at: staged) else {
             throw PluginImportError(L10n.t(
                 "下载文件不是有效的 dylib，已中止，未移入。",
@@ -143,14 +148,18 @@ final class PluginImportController: ObservableObject {
         }
 
         phase = .working(L10n.t("修补并签名…", "Patching and signing…"))
+        PluginImportLog.step("macho ok, patch start")
         try PluginHostSymbols.patchARM64e(directory: work)
+        PluginImportLog.step("patch done, sign start")
         try await PluginHostSymbols.sign(file: staged)
+        PluginImportLog.step("sign callback, verify start")
         guard PluginHostSymbols.checkSignature(file: staged) else {
             throw PluginImportError(L10n.t(
                 "签名校验未通过，未移入。若尚未在 LiveContainer 配置证书，请先配置证书后重试。",
                 "Signature verification failed; nothing was installed. If no certificate is configured in LiveContainer yet, configure one and retry."))
         }
 
+        PluginImportLog.step("signature ok, move-in start")
         phase = .working(L10n.t("移入插件目录…", "Installing…"))
         try FileManager.default.createDirectory(
             at: addOns, withIntermediateDirectories: true)
@@ -192,6 +201,7 @@ final class PluginImportController: ObservableObject {
                 path: destination.path,
                 uuids: Array(MachOUUIDs.read(at: destination)).sorted()),
             for: plugin.id)
+        PluginImportLog.step("done")
     }
 
     private func download(_ url: URL, to file: URL) async throws {
@@ -245,6 +255,37 @@ final class PluginImportController: ObservableObject {
             }
             task.resume()
         }
+    }
+}
+
+/// Persistent step log for import diagnostics. Each step is
+/// appended and flushed before the next begins, so if the host
+/// crashes mid-import the last line names the crashing step.
+/// Contains no sensitive data (plugin id/version/step names only).
+enum PluginImportLog {
+    static var url: URL? {
+        PluginPaths.documents?
+            .appendingPathComponent("PluginImport.log")
+    }
+    static func reset(plugin: CatalogPlugin) {
+        guard let url else { return }
+        let header = "import \(plugin.id) v\(plugin.approvedVersion) "
+            + "\(ISO8601DateFormatter().string(from: Date()))\n"
+        try? header.write(to: url, atomically: true, encoding: .utf8)
+    }
+    static func step(_ name: String) {
+        guard let url,
+              let handle = try? FileHandle(forWritingTo: url) else {
+            return
+        }
+        defer { try? handle.close() }
+        _ = try? handle.seekToEnd()
+        try? handle.write(contentsOf: Data("\(name)\n".utf8))
+        try? handle.synchronize()
+    }
+    static func read() -> String? {
+        guard let url else { return nil }
+        return try? String(contentsOf: url, encoding: .utf8)
     }
 }
 
@@ -306,7 +347,12 @@ enum PluginHostSymbols {
                 resume(.failure(PluginImportError(L10n.t(
                     "签名超时，未移入。", "Signing timed out; nothing was installed."))))
             }
-            _ = fn(cls, selector, [file] as NSArray) { ok, error in
+            // Retain the returned NSProgress until completion:
+            // discarding it releases it immediately while signing
+            // is still in flight (suspected crash cause, build 92).
+            var progress: AnyObject?
+            progress = fn(cls, selector, [file] as NSArray) { ok, error in
+                _ = progress
                 if ok {
                     resume(.success(()))
                 } else {
