@@ -1,4 +1,4 @@
-## 源+ v2.1.0 build 3（预发布）
+## 源+ v2.1.0 build 4（预发布）
 
 源+ 是基于最新 Add-on 版 LiveContainer 的独立源管理插件：自管源列表、官方通道已安装/更新检测与角标、详情与版本历史、静默安装（实验）、历史备份与重装。
 
@@ -15,7 +15,7 @@
 
 ---
 
-## Sources+ v2.1.0 build 3 (Prerelease)
+## Sources+ v2.1.0 build 4 (Prerelease)
 
 Sources+ is a standalone source-management plugin for the latest Add-on LiveContainer: self-managed source list, official-channel installed/update detection and badge, details with version history, Silent Install (Experimental), history backup and reinstall.
 

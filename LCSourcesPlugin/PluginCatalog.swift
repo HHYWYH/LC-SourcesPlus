@@ -20,6 +20,9 @@ struct CatalogPlugin: Identifiable, Equatable {
     let overlaps: [String]
     let status: String
     let approvedVersion: String
+    /// Optional catalog build number (approved.build); same-
+    /// version updates compare it when both sides have one.
+    let approvedBuild: Int?
     let approvedPublishedAt: String?
     let approvedUUIDs: [String]
     let approvedAssetURL: URL?
@@ -34,6 +37,14 @@ struct CatalogPlugin: Identifiable, Equatable {
     /// Approved asset size in bytes, baked into catalog.json
     /// at generation time; nil on older catalogs.
     let size: Int?
+
+    /// "2.1.0 (4)"; build 0 / absent shows version only.
+    var approvedVersionText: String {
+        if let approvedBuild, approvedBuild > 0 {
+            return "\(approvedVersion) (\(approvedBuild))"
+        }
+        return approvedVersion
+    }
 
     var localizedDescription: String? {
         let text = L10n.t(descriptionZh ?? descriptionEn ?? "",
@@ -99,7 +110,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=3"
+    static let embeddedBuild = "LCPluginBuild=4"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -532,6 +543,8 @@ final class PluginCatalogStore: ObservableObject {
                 overlaps: raw["overlaps"] as? [String] ?? [],
                 status: raw["status"] as? String ?? "active",
                 approvedVersion: version,
+                approvedBuild: (approved["build"] as? Int)
+                    ?? (approved["build"] as? String).flatMap(Int.init),
                 approvedPublishedAt: approved["publishedAt"] as? String,
                 approvedUUIDs: uuids.map { $0.uppercased() },
                 approvedAssetURL: (approved["assetURL"] as? String)
@@ -605,25 +618,64 @@ final class PluginCatalogStore: ObservableObject {
         guard pluginSourceEnabled,
               let state = installStates[plugin.id],
               state != .notInstalled else { return false }
-        if state == .installedUnknownVersion { return true }
-        guard let record = installRecords[plugin.id] else { return false }
-        return VersionComparator.compare(
-            plugin.approvedVersion, record.version) == .orderedDescending
-    }
-
-    /// Installed version for the IPA-style update label
-    /// ("Update X -> Y"); nil when unknown.
-    func installedVersionText(_ plugin: CatalogPlugin) -> String? {
-        switch installStates[plugin.id] {
-        case .installedApproved(let version): return version
-        case .installedMarked(let version, _): return version
-        default: return installRecords[plugin.id]?.version
+        switch state {
+        case .installedUnknownVersion:
+            return true
+        case .installedApproved:
+            return false
+        case .installedMarked(let version, let build):
+            return isNewer(plugin, thanVersion: version,
+                           build: build.flatMap(Int.init))
+        case .notInstalled:
+            return false
         }
     }
 
+    /// Catalog newer than an installed version/build pair:
+    /// version first; equal versions compare build only when
+    /// both sides carry one.
+    private func isNewer(_ plugin: CatalogPlugin,
+                         thanVersion version: String,
+                         build: Int?) -> Bool {
+        switch VersionComparator.compare(plugin.approvedVersion,
+                                         version) {
+        case .orderedDescending: return true
+        case .orderedAscending: return false
+        case .orderedSame:
+            guard let catalogBuild = plugin.approvedBuild,
+                  let build else { return false }
+            return catalogBuild > build
+        }
+    }
+
+    /// Installed version for the IPA-style update label
+    /// ("Update X -> Y"), build included when known and > 0;
+    /// nil when unknown.
+    func installedVersionText(_ plugin: CatalogPlugin) -> String? {
+        func text(_ version: String, _ build: Int?) -> String {
+            if let build, build > 0 { return "\(version) (\(build))" }
+            return version
+        }
+        switch installStates[plugin.id] {
+        case .installedApproved(let version):
+            return text(version, plugin.approvedBuild)
+        case .installedMarked(let version, let build):
+            return text(version, build.flatMap(Int.init))
+        default:
+            guard let record = installRecords[plugin.id]
+            else { return nil }
+            return text(record.version, record.build)
+        }
+    }
+
+    /// Ignore key includes build so ignoring build 3 does not
+    /// suppress a later build 4 of the same version.
+    private func ignoreKey(_ plugin: CatalogPlugin) -> String {
+        "\(plugin.id)|\(plugin.approvedVersion)|\(plugin.approvedBuild.map(String.init) ?? "")"
+    }
+
     func isUpdateIgnored(_ plugin: CatalogPlugin) -> Bool {
-        ignoredPluginUpdates.contains(
-            "\(plugin.id)|\(plugin.approvedVersion)")
+        ignoredPluginUpdates.contains(ignoreKey(plugin))
     }
 
     /// Update available and not ignored by the user.
@@ -632,21 +684,18 @@ final class PluginCatalogStore: ObservableObject {
     }
 
     func ignoreUpdate(_ plugin: CatalogPlugin) {
-        ignoredPluginUpdates.insert(
-            "\(plugin.id)|\(plugin.approvedVersion)")
+        ignoredPluginUpdates.insert(ignoreKey(plugin))
         persistIgnored()
     }
 
     func unignoreUpdate(_ plugin: CatalogPlugin) {
-        ignoredPluginUpdates.remove(
-            "\(plugin.id)|\(plugin.approvedVersion)")
+        ignoredPluginUpdates.remove(ignoreKey(plugin))
         persistIgnored()
     }
 
     func ignoreAllPluginUpdates() {
         for plugin in plugins where hasRawUpdate(plugin) {
-            ignoredPluginUpdates.insert(
-                "\(plugin.id)|\(plugin.approvedVersion)")
+            ignoredPluginUpdates.insert(ignoreKey(plugin))
         }
         persistIgnored()
     }
@@ -1216,8 +1265,8 @@ struct PluginCard: View {
             // IPA-style update capsule (AppCard): orange when an
             // update is available, grey when ignored.
             if updateIgnored {
-                Label(L10n.t("已忽略 v\(plugin.approvedVersion) 更新",
-                             "Ignored v\(plugin.approvedVersion)"),
+                Label(L10n.t("已忽略 v\(plugin.approvedVersionText) 更新",
+                             "Ignored v\(plugin.approvedVersionText)"),
                       systemImage: "bell.slash")
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -1276,8 +1325,8 @@ struct PluginCard: View {
     private var updateLabelText: String {
         if let installedVersion {
             return L10n.t(
-                "可更新 \(installedVersion) → \(plugin.approvedVersion)",
-                "Update \(installedVersion) → \(plugin.approvedVersion)")
+                "可更新 \(installedVersion) → \(plugin.approvedVersionText)",
+                "Update \(installedVersion) → \(plugin.approvedVersionText)")
         }
         return L10n.t("可更新 · 本地版本未知",
                       "Update available · local version unknown")
@@ -1612,8 +1661,8 @@ struct PluginDetailView: View {
     private var detailUpdateText: String {
         if let installed = store.installedVersionText(plugin) {
             return L10n.t(
-                "可更新 \(installed) → \(plugin.approvedVersion)",
-                "Update \(installed) → \(plugin.approvedVersion)")
+                "可更新 \(installed) → \(plugin.approvedVersionText)",
+                "Update \(installed) → \(plugin.approvedVersionText)")
         }
         return L10n.t("可更新 · 本地版本未知",
                       "Update available · local version unknown")
@@ -1872,8 +1921,8 @@ struct PluginDetailView: View {
 
     private var importButtonTitle: String {
         if store.hasRawUpdate(plugin) {
-            return L10n.t("更新到 v\(plugin.approvedVersion)",
-                          "Update to v\(plugin.approvedVersion)")
+            return L10n.t("更新到 v\(plugin.approvedVersionText)",
+                          "Update to v\(plugin.approvedVersionText)")
         }
         return L10n.t("导入 v\(plugin.approvedVersion)",
                       "Import v\(plugin.approvedVersion)")

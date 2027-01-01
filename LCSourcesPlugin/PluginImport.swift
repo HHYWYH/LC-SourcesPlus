@@ -14,6 +14,7 @@ import SwiftUI
 /// decides. On any failure nothing is moved into UIAddOns.
 struct PluginInstallRecord: Codable, Equatable {
     var version: String
+    var build: Int?
     var path: String
     var uuids: [String]
 }
@@ -201,6 +202,7 @@ final class PluginImportController: ObservableObject {
         store.saveInstallRecord(
             PluginInstallRecord(
                 version: plugin.approvedVersion,
+                build: plugin.approvedBuild,
                 path: destination.path,
                 uuids: Array(MachOUUIDs.read(at: destination)).sorted()),
             for: plugin.id)
