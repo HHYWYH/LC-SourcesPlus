@@ -89,7 +89,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=95"
+    static let embeddedBuild = "LCPluginBuild=96"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -847,145 +847,99 @@ struct PluginDetailView: View {
         store.installStates[plugin.id] ?? .notInstalled
     }
 
+    // Layout mirrors AppDetailView (header, chips, buttons,
+    // sections) so plugin and app details read as one product.
     var body: some View {
         ScrollView {
-            VStack(alignment: .leading, spacing: 16) {
-                HStack(alignment: .top, spacing: 12) {
-                    PluginDefaultIcon()
-                    VStack(alignment: .leading, spacing: 3) {
-                        HStack(spacing: 6) {
-                            Text(plugin.name).font(.headline)
-                            if plugin.selfMade {
-                                Text(L10n.t("作者自制", "By the author"))
-                                    .font(.caption2)
-                                    .fontWeight(.bold)
-                                    .foregroundStyle(.white)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 2)
-                                    .background(Color(red: 0.145,
-                                                      green: 0.569, blue: 1),
-                                                in: Capsule())
-                            }
-                        }
-                        Text(plugin.author)
-                            .font(.subheadline)
-                            .foregroundStyle(.secondary)
-                    }
-                    Spacer(minLength: 8)
-                    Text("v\(plugin.approvedVersion)")
-                        .font(.caption)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal, 10)
-                        .padding(.vertical, 5)
-                        .background(Color.secondary.opacity(0.12),
-                                    in: Capsule())
-                }
-
-                if let description = plugin.localizedDescription {
-                    Text(description)
-                        .font(.subheadline)
-                        .frame(maxWidth: .infinity, alignment: .leading)
-                }
-
-                if !plugin.conflicts.isEmpty {
-                    warningRow(
-                        icon: "exclamationmark.triangle.fill",
-                        color: .red,
-                        text: L10n.t(
-                            "与 \(plugin.conflicts.map { store.name(forPluginID: $0) }.joined(separator: "、")) 冲突，不能同装。",
-                            "Conflicts with \(plugin.conflicts.map { store.name(forPluginID: $0) }.joined(separator: ", ")); do not install together."))
-                }
-                if !plugin.overlaps.isEmpty {
-                    warningRow(
-                        icon: "info.circle.fill",
-                        color: .orange,
-                        text: L10n.t(
-                            "与 \(plugin.overlaps.map { store.name(forPluginID: $0) }.joined(separator: "、")) 功能重叠。",
-                            "Overlaps in features with \(plugin.overlaps.map { store.name(forPluginID: $0) }.joined(separator: ", "))."))
-                }
-                if plugin.status == "display-only" {
-                    warningRow(
-                        icon: "eye.fill",
-                        color: .secondary,
-                        text: L10n.t("只展示：暂不支持一键导入，请到仓库手动安装。",
-                                     "Display only: one-tap import is not supported yet; install manually from the repository."))
-                }
-
-                VStack(alignment: .leading, spacing: 10) {
-                    row(L10n.t("已装状态", "Installed"),
-                        state.label)
-                    row(L10n.t("目录版本", "Catalog version"),
-                        "v\(plugin.approvedVersion)")
-                    if let published = plugin.approvedPublishedAt {
-                        row(L10n.t("发布时间", "Published"),
-                            String(published.prefix(10)))
-                    }
-                    row(L10n.t("安装位置", "Placement"),
-                        plugin.placementLabel)
-                    row(L10n.t("生效方式", "Activation"),
-                        plugin.activationText)
-                    row(L10n.t("许可证", "License"),
-                        plugin.license
-                            ?? L10n.t("无许可证", "No license"))
-                    row(L10n.t("源码", "Source"),
-                        plugin.sourceAvailable
-                            ? L10n.t("有源码", "Source available")
-                            : L10n.t("无源码", "No source"))
-                    HStack(alignment: .top) {
-                        Text(L10n.t("仓库", "Repository"))
-                            .foregroundStyle(.secondary)
-                            .frame(width: 96, alignment: .leading)
-                        Button(plugin.repo) {
-                            if let url = URL(
-                                string: "https://github.com/\(plugin.repo)") {
-                                openURL(url)
-                            }
-                        }
-                        .multilineTextAlignment(.leading)
-                        Spacer(minLength: 0)
-                    }
-                    .font(.subheadline)
-                }
-                .padding(14)
-                .background(
-                    RoundedRectangle(cornerRadius: 20)
-                        .fill(Color(.secondarySystemGroupedBackground)))
-
+            VStack(alignment: .leading, spacing: 20) {
+                header
+                chipsRow
                 actionSection
-
+                warnings
+                if let description = plugin.localizedDescription {
+                    section(L10n.t("简介", "About")) {
+                        Text(description)
+                            .font(.body)
+                            .lineSpacing(4)
+                            .frame(maxWidth: .infinity,
+                                   alignment: .leading)
+                    }
+                }
                 // Shown regardless of the one-tap import switch;
                 // collapsed to ~10 lines so long notes do not
                 // bury the rest of the detail page.
                 if let releaseNotes, !releaseNotes.isEmpty {
-                    VStack(alignment: .leading, spacing: 8) {
-                        Text(L10n.t("上游更新说明",
-                                    "Upstream Release Notes"))
-                            .font(.subheadline)
-                            .fontWeight(.semibold)
-                        Text(releaseNotes)
-                            .font(.footnote)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                            .lineLimit(releaseNotesExpanded ? nil : 10)
-                            .frame(maxWidth: .infinity,
-                                   alignment: .leading)
-                        if releaseNotesNeedsExpand(releaseNotes) {
-                            Button(releaseNotesExpanded
-                                   ? L10n.t("收起", "Show Less")
-                                   : L10n.t("展开", "Show More")) {
-                                withAnimation {
-                                    releaseNotesExpanded.toggle()
+                    section(L10n.t("发布说明 · v\(plugin.approvedVersion)",
+                                   "What's New · v\(plugin.approvedVersion)")) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(releaseNotes)
+                                .font(.body)
+                                .lineSpacing(4)
+                                .textSelection(.enabled)
+                                .lineLimit(releaseNotesExpanded ? nil : 10)
+                                .frame(maxWidth: .infinity,
+                                       alignment: .leading)
+                            if releaseNotesNeedsExpand(releaseNotes) {
+                                Button(releaseNotesExpanded
+                                       ? L10n.t("收起", "Show Less")
+                                       : L10n.t("展开全部", "Show All")) {
+                                    withAnimation {
+                                        releaseNotesExpanded.toggle()
+                                    }
+                                }
+                                .font(.subheadline)
+                                .fontWeight(.semibold)
+                                .buttonStyle(.plain)
+                                .foregroundStyle(
+                                    Color(red: 0.145, green: 0.569, blue: 1))
+                            }
+                        }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(
+                            Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 16))
+                    }
+                }
+                section(L10n.t("信息", "Information")) {
+                    VStack(spacing: 0) {
+                        infoRow(L10n.t("已安装", "Installed"), state.label)
+                        infoRow(L10n.t("目录版本", "Catalog Version"),
+                                "v\(plugin.approvedVersion)")
+                        if let published = plugin.approvedPublishedAt {
+                            infoRow(L10n.t("发布日期", "Release Date"),
+                                    String(published.prefix(10)))
+                        }
+                        infoRow(L10n.t("安装位置", "Placement"),
+                                plugin.placementLabel)
+                        infoRow(L10n.t("生效方式", "Activation"),
+                                plugin.activationText)
+                        infoRow(L10n.t("许可证", "License"),
+                                plugin.license
+                                    ?? L10n.t("无许可证", "No license"))
+                        infoRow(L10n.t("源码", "Source"),
+                                plugin.sourceAvailable
+                                    ? L10n.t("有源码", "Source available")
+                                    : L10n.t("无源码", "No source"))
+                        HStack(alignment: .top) {
+                            Text(L10n.t("仓库", "Repository"))
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button(plugin.repo) {
+                                if let url = URL(
+                                    string: "https://github.com/\(plugin.repo)") {
+                                    openURL(url)
                                 }
                             }
-                            .font(.footnote)
-                            .fontWeight(.semibold)
+                            .multilineTextAlignment(.trailing)
                         }
+                        .font(.subheadline)
+                        .padding(.vertical, 7)
                     }
-                    .padding(14)
-                    .background(
-                        RoundedRectangle(cornerRadius: 20)
-                            .fill(Color(.secondarySystemGroupedBackground)))
+                    .padding(.horizontal, 14)
+                    .padding(.vertical, 4)
+                    .background(Color(.secondarySystemGroupedBackground),
+                                in: RoundedRectangle(cornerRadius: 16))
                 }
 
                 Text(L10n.t("目录只收录不转存，插件由作者上游发布；目录记录仅为来源与资产核对，不构成安全保证，也不代表逐版真机测试，是否安装请自行判断。\n\n崩溃自救：\(PluginPaths.rescueText)",
@@ -1074,48 +1028,162 @@ struct PluginDetailView: View {
         }
     }
 
-    /// One continuous segmented bar, same width as the info
-    /// and release-notes cards above/below: primary action on
-    /// the left, uninstall as a fixed-width segment on the
-    /// right, split by a hairline. It reads as a single
-    /// button but the two segments are separate tap targets.
+
+    private var header: some View {
+        HStack(alignment: .top, spacing: 16) {
+            PluginDefaultIcon(size: 88)
+            VStack(alignment: .leading, spacing: 4) {
+                HStack(spacing: 6) {
+                    Button(plugin.author) {
+                        if let url = URL(
+                            string: "https://github.com/\(plugin.repo)") {
+                            openURL(url)
+                        }
+                    }
+                    .font(.subheadline)
+                    .fontWeight(.semibold)
+                    .foregroundStyle(
+                        Color(red: 0.145, green: 0.569, blue: 1))
+                    .lineLimit(1)
+                    if plugin.selfMade {
+                        Text(L10n.t("作者自制", "By the author"))
+                            .font(.caption2)
+                            .fontWeight(.bold)
+                            .foregroundStyle(.white)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 2)
+                            .background(Color(red: 0.145, green: 0.569,
+                                              blue: 1),
+                                        in: Capsule())
+                    }
+                }
+                Text(plugin.name)
+                    .font(.largeTitle)
+                    .fontWeight(.bold)
+                    .lineLimit(2)
+                    .minimumScaleFactor(0.7)
+                if let description = plugin.localizedDescription {
+                    Text(description)
+                        .font(.body)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(3)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+    }
+
+    private var chipsRow: some View {
+        let chips: [(text: String, isAccent: Bool)] = [
+            (L10n.t("插件", "Plugin"), true),
+            ("v\(plugin.approvedVersion)", false),
+            (plugin.placementLabel, false),
+            (plugin.license ?? L10n.t("无许可证", "No license"), false),
+            (plugin.sourceAvailable
+                ? L10n.t("有源码", "Source available")
+                : L10n.t("无源码", "No source"), false),
+        ]
+        return ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
+                    Text(chip.text)
+                        .font(.subheadline)
+                        .fontWeight(chip.isAccent ? .semibold : .medium)
+                        .foregroundStyle(chip.isAccent
+                            ? Color(red: 0.145, green: 0.569, blue: 1)
+                            : Color.primary.opacity(0.75))
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 8)
+                        .background(chip.isAccent
+                            ? Color(red: 0.145, green: 0.569, blue: 1)
+                                .opacity(0.12)
+                            : Color.secondary.opacity(0.12),
+                            in: Capsule())
+                }
+            }
+        }
+    }
+
+    @ViewBuilder
+    private var warnings: some View {
+        if !plugin.conflicts.isEmpty {
+            warningRow(
+                icon: "exclamationmark.triangle.fill",
+                color: .red,
+                text: L10n.t(
+                    "与 \(plugin.conflicts.map { store.name(forPluginID: $0) }.joined(separator: "、")) 冲突，不能同装。",
+                    "Conflicts with \(plugin.conflicts.map { store.name(forPluginID: $0) }.joined(separator: ", ")); do not install together."))
+        }
+        if !plugin.overlaps.isEmpty {
+            warningRow(
+                icon: "info.circle.fill",
+                color: .orange,
+                text: L10n.t(
+                    "与 \(plugin.overlaps.map { store.name(forPluginID: $0) }.joined(separator: "、")) 功能重叠。",
+                    "Overlaps in features with \(plugin.overlaps.map { store.name(forPluginID: $0) }.joined(separator: ", "))."))
+        }
+        if plugin.status == "display-only" {
+            warningRow(
+                icon: "eye.fill",
+                color: .secondary,
+                text: L10n.t("只展示：暂不支持一键导入，请到仓库手动安装。",
+                             "Display only: one-tap import is not supported yet; install manually from the repository."))
+        }
+    }
+
+    private func section<Content: View>(
+        _ title: String, @ViewBuilder content: () -> Content
+    ) -> some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Text(title).font(.title3).fontWeight(.bold)
+            content()
+        }
+    }
+
+    private func infoRow(_ label: String, _ value: String) -> some View {
+        HStack(alignment: .top) {
+            Text(label).foregroundStyle(.secondary)
+            Spacer()
+            Text(value).multilineTextAlignment(.trailing)
+        }
+        .font(.subheadline)
+        .padding(.vertical, 7)
+        .overlay(alignment: .bottom) { Divider() }
+    }
+
+    /// Buttons follow AppDetailView's install row: a wide
+    /// primary button plus a narrower secondary button.
     @ViewBuilder
     private var actionSection: some View {
-        VStack(spacing: 10) {
+        VStack(alignment: .leading, spacing: 8) {
             if importer.isBusy {
-                busyBar
+                busyRow
             } else {
-                HStack(spacing: 0) {
-                    primarySegment
+                HStack(spacing: 10) {
+                    primaryButton
                     if state != .notInstalled {
-                        Rectangle()
-                            .fill(Color.white.opacity(0.35))
-                            .frame(width: 1, height: 28)
                         Button {
                             showingUninstall = true
                         } label: {
                             Text(L10n.t("卸载", "Uninstall"))
-                                .font(.body)
+                                .font(.subheadline)
                                 .fontWeight(.semibold)
                                 .foregroundStyle(.red)
-                                .frame(width: 88, height: 52)
-                                .background(
-                                    Color(.secondarySystemGroupedBackground))
-                                .contentShape(Rectangle())
+                                .padding(.horizontal, 18)
+                                .padding(.vertical, 13)
+                                .background(Color.secondary.opacity(0.12),
+                                            in: RoundedRectangle(
+                                                cornerRadius: 14))
                         }
                         .buttonStyle(.plain)
                     }
                 }
-                .frame(maxWidth: .infinity)
-                .background(primarySegmentColor)
-                .clipShape(RoundedRectangle(cornerRadius: 16))
                 if !store.oneTapImportEnabled {
                     Text(L10n.t("一键导入未开启（高级选项中可开启）。请在上游 Release 手动下载后，到 LiveContainer 模块页导入并签名。",
                                 "One-tap import is off (enable it in Advanced). Download manually from the upstream Release, then import and sign it in LiveContainer's Modules page."))
                         .font(.footnote)
                         .foregroundStyle(.secondary)
-                        .multilineTextAlignment(.center)
-                        .frame(maxWidth: .infinity)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 if store.oneTapImportEnabled, canImport,
                    case .installedApproved = state {
@@ -1127,105 +1195,103 @@ struct PluginDetailView: View {
                 }
             }
         }
-        .frame(maxWidth: .infinity)
     }
 
     @ViewBuilder
-    private var busyBar: some View {
-        Group {
-            switch importer.phase {
-            case .downloading(let fraction):
-                HStack(spacing: 0) {
-                    VStack(alignment: .leading, spacing: 6) {
+    private var busyRow: some View {
+        HStack(spacing: 10) {
+            Group {
+                switch importer.phase {
+                case .downloading(let fraction):
+                    HStack(spacing: 8) {
+                        ProgressView(value: fraction)
                         Text(L10n.t("下载中 \(Int(fraction * 100))%",
                                     "Downloading \(Int(fraction * 100))%"))
                             .font(.subheadline)
-                        ProgressView(value: fraction)
-                    }
-                    .padding(.horizontal, 16)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    Rectangle()
-                        .fill(Color.secondary.opacity(0.3))
-                        .frame(width: 1, height: 28)
-                    Button {
-                        importer.cancel()
-                    } label: {
-                        Text(L10n.t("取消", "Cancel"))
-                            .font(.body)
                             .fontWeight(.semibold)
-                            .foregroundStyle(.red)
-                            .frame(width: 88, height: 52)
-                            .contentShape(Rectangle())
+                            .lineLimit(1)
                     }
-                    .buttonStyle(.plain)
+                case .working(let text):
+                    HStack(spacing: 8) {
+                        ProgressView()
+                        Text(text)
+                            .font(.subheadline)
+                            .fontWeight(.semibold)
+                            .lineLimit(1)
+                    }
+                default:
+                    EmptyView()
                 }
-            case .working(let text):
-                HStack(spacing: 10) {
-                    ProgressView()
-                    Text(text).font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    Spacer(minLength: 0)
+            }
+            .foregroundStyle(Color.white)
+            .frame(maxWidth: .infinity, minHeight: 26)
+            .padding(.vertical, 10)
+            .padding(.horizontal, 14)
+            .background(Color(red: 0.145, green: 0.569, blue: 1),
+                        in: RoundedRectangle(cornerRadius: 14))
+            if case .downloading = importer.phase {
+                Button {
+                    importer.cancel()
+                } label: {
+                    Text(L10n.t("取消", "Cancel"))
+                        .font(.subheadline)
+                        .fontWeight(.semibold)
+                        .foregroundStyle(.red)
+                        .padding(.horizontal, 18)
+                        .padding(.vertical, 13)
+                        .background(Color.secondary.opacity(0.12),
+                                    in: RoundedRectangle(cornerRadius: 14))
                 }
-                .padding(.horizontal, 16)
-                .frame(height: 52)
-            default:
-                EmptyView()
+                .buttonStyle(.plain)
             }
         }
-        .frame(maxWidth: .infinity)
-        .background(Color(.secondarySystemGroupedBackground))
-        .clipShape(RoundedRectangle(cornerRadius: 16))
-    }
-
-    private var primarySegmentColor: Color {
-        if store.oneTapImportEnabled, canImport,
-           case .installedApproved = state {
-            return Color.secondary.opacity(0.18)
-        }
-        return Color(red: 0.145, green: 0.569, blue: 1)
     }
 
     @ViewBuilder
-    private var primarySegment: some View {
+    private var primaryButton: some View {
         if !store.oneTapImportEnabled || !canImport {
             if let url = plugin.releasePageURL {
-                segmentButton(
-                    title: L10n.t("前往 Release 下载",
-                                  "Download from Release"),
-                    enabled: true) { openURL(url) }
+                mainButton(title: L10n.t("前往 Release 下载",
+                                         "Download from Release"),
+                           icon: "square.and.arrow.down",
+                           enabled: true) { openURL(url) }
             }
         } else {
             switch state {
             case .installedApproved:
-                segmentButton(
+                mainButton(
                     title: L10n.t("已安装 v\(plugin.approvedVersion)",
                                   "Installed v\(plugin.approvedVersion)"),
+                    icon: "checkmark.circle.fill",
                     enabled: false) {}
             case .installedMarked, .installedUnknownVersion:
-                segmentButton(title: importButtonTitle,
-                              enabled: true) { tapImport() }
+                mainButton(title: importButtonTitle,
+                           icon: "arrow.down.app",
+                           enabled: true) { tapImport() }
             case .notInstalled:
-                segmentButton(
+                mainButton(
                     title: L10n.t("导入 v\(plugin.approvedVersion)",
                                   "Import v\(plugin.approvedVersion)"),
+                    icon: "arrow.down.app",
                     enabled: true) { tapImport() }
             }
         }
     }
 
-    private func segmentButton(title: String, enabled: Bool,
-                               action: @escaping () -> Void)
-        -> some View {
+    private func mainButton(title: String, icon: String, enabled: Bool,
+                            action: @escaping () -> Void) -> some View {
         Button(action: action) {
-            Text(title)
-                .font(.body)
+            Label(title, systemImage: icon)
+                .font(.subheadline)
                 .fontWeight(.semibold)
                 .foregroundStyle(enabled ? Color.white : Color.secondary)
                 .lineLimit(1)
-                .frame(maxWidth: .infinity)
-                .frame(height: 52)
-                .background(primarySegmentColor)
-                .contentShape(Rectangle())
+                .frame(maxWidth: .infinity, minHeight: 26)
+                .padding(.vertical, 10)
+                .background(enabled
+                                ? Color(red: 0.145, green: 0.569, blue: 1)
+                                : Color.secondary.opacity(0.12),
+                            in: RoundedRectangle(cornerRadius: 14))
         }
         .buttonStyle(.plain)
         .disabled(!enabled)
@@ -1275,7 +1341,7 @@ struct PluginDetailView: View {
         // ScrollView padding (16) + card padding (14), both sides.
         let width = UIScreen.main.bounds.width - 60
         guard width > 0 else { return text.count > 300 }
-        let font = UIFont.preferredFont(forTextStyle: .footnote)
+        let font = UIFont.preferredFont(forTextStyle: .body)
         let rect = (text as NSString).boundingRect(
             with: CGSize(width: width,
                          height: .greatestFiniteMagnitude),
@@ -1323,14 +1389,4 @@ struct PluginDetailView: View {
                         in: RoundedRectangle(cornerRadius: 14))
     }
 
-    private func row(_ title: String, _ value: String) -> some View {
-        HStack(alignment: .top) {
-            Text(title)
-                .foregroundStyle(.secondary)
-                .frame(width: 96, alignment: .leading)
-            Text(value)
-                .frame(maxWidth: .infinity, alignment: .leading)
-        }
-        .font(.subheadline)
-    }
 }
