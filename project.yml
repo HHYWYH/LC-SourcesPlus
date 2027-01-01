@@ -9,7 +9,7 @@ settings:
   base:
     SWIFT_VERSION: "5.0"
     MARKETING_VERSION: "2.0.0"
-    CURRENT_PROJECT_VERSION: "89"
+    CURRENT_PROJECT_VERSION: "90"
 targets:
   LCSourcesPlus:
     type: library.dynamic
@@ -47,4 +47,4 @@ schemes:
       config: Debug
     archive:
       config: Release
-# build 89 test: remove signing probe
+# build 90 test: plugin catalog browse + detail
