@@ -747,16 +747,19 @@ struct PluginCatalogView: View {
     @ObservedObject var store: PluginCatalogStore
     let searchText: String
     let sortOrder: EntrySortOrder
+    let onlyUpdates: Bool
     let onOpen: (CatalogPlugin) -> Void
 
     private var visible: [CatalogPlugin] {
         let query = searchText.lowercased()
-        let filtered = query.isEmpty ? store.plugins
+        let searched = query.isEmpty ? store.plugins
             : store.plugins.filter { plugin in
                 (plugin.name + " " + plugin.author + " "
                     + (plugin.localizedDescription ?? ""))
                     .lowercased().contains(query)
             }
+        let filtered = onlyUpdates
+            ? searched.filter { store.hasUpdate($0) } : searched
         // Apply the shared sort order, then pin plugins with
         // an available (non-ignored) update to the top.
         let sorted: [CatalogPlugin]

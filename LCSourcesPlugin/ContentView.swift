@@ -579,7 +579,8 @@ struct ContentView: View {
         if selectedCategory == Self.pluginsCategory
             && pluginStore.pluginSourceEnabled {
             PluginCatalogView(store: pluginStore, searchText: searchText,
-                              sortOrder: state.sortOrder) {
+                              sortOrder: state.sortOrder,
+                              onlyUpdates: onlyUpdates) {
                 selectedPlugin = $0
             }
         } else if state.isLoading && state.entries.isEmpty {
@@ -652,9 +653,13 @@ struct ContentView: View {
                 .padding(.vertical, 12)
             }
             .refreshable {
-                async let apps: Void = state.load(forceNetwork: true)
-                async let catalog: Void = pluginStore.refresh(force: true)
-                _ = await (apps, catalog)
+                // Unstructured task so SwiftUI cancelling the
+                // refreshable task cannot abort the fetches.
+                await Task {
+                    async let apps: Void = state.load(forceNetwork: true)
+                    async let catalog: Void = pluginStore.refresh(force: true)
+                    _ = await (apps, catalog)
+                }.value
             }
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
