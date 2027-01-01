@@ -17,7 +17,6 @@ struct ContentView: View {
     @State private var selectedLocalApp: InstalledApp?
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
-    @State private var showingSignProbe = false  // TEMP probe build 88
     @State private var showingHistory = false
     @State private var ignoreAllCount: Int?
     @State private var clearIgnoresCount: Int?
@@ -193,9 +192,6 @@ struct ContentView: View {
             .sheet(isPresented: $showingAdvanced) {
                 AdvancedOptionsView()
             }
-            .sheet(isPresented: $showingSignProbe) {
-                SignProbeView()  // TEMP probe build 88
-            }
             .alert(L10n.t("无法调起安装", "Couldn't Start Install"), isPresented: Binding(
                 get: { installFailureEntry != nil },
                 set: { if !$0 { installFailureEntry = nil } }
@@ -307,11 +303,6 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("高级选项", "Advanced"), systemImage: "gearshape.2")
             }
-            Button {
-                showingSignProbe = true
-            } label: {
-                Label("签名探针（临时）", systemImage: "signature")
-            }
             Divider()
             Button {
                 if let url = URL(string: "https://github.com/HHYWYH/LC-SourcesPlus") {
@@ -320,7 +311,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (88)")
+            Text("v2.0.0 (89)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
