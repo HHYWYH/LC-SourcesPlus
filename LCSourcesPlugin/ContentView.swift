@@ -15,7 +15,7 @@ struct ContentView: View {
     @State private var onlyUpdates = false
     @State private var selectedEntry: AppEntry?
     @State private var selectedLocalApp: InstalledApp?
-    @StateObject private var pluginStore = PluginCatalogStore()
+    @ObservedObject private var pluginStore = PluginCatalogStore.shared
     @State private var selectedPlugin: CatalogPlugin?
     @State private var showingAddSource = false
     @State private var showingAdvanced = false
@@ -322,7 +322,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (90)")
+            Text("v2.0.0 (91)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -421,15 +421,14 @@ struct ContentView: View {
         }
     }
 
-    /// Swipe left/right to move through [已安装, 收藏, 全部, categories…],
-    /// wrapping around at both ends (past the last category wraps back
-    /// to 已安装, and vice versa).
+    /// Swipe left/right to move through [已安装, 插件, 收藏, 全部,
+    /// categories…], wrapping around at both ends.
     private func switchCategory(translation: CGSize, derived: Derived) {
         let dx = translation.width, dy = translation.height
         guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
-        let tabs: [String?] = [Self.installedCategory] + (derived.favoritesCount > 0 ? [Self.favoritesCategory] : []) + [nil]
+        let tabs: [String?] = [Self.installedCategory, Self.pluginsCategory]
+            + (derived.favoritesCount > 0 ? [Self.favoritesCategory] : []) + [nil]
             + derived.categoryCounts.map { $0.name as String? }
-            + [Self.pluginsCategory]
         guard tabs.count > 1 else { return }
         let index = tabs.firstIndex(of: selectedCategory) ?? 2
         let next = (index + (dx < 0 ? 1 : -1) + tabs.count) % tabs.count
@@ -448,6 +447,12 @@ struct ContentView: View {
                         selectedCategory = Self.installedCategory
                     }
                     .id(chipID(for: Self.installedCategory))
+                    categoryChip(title: L10n.t("插件", "Plugins"),
+                                 count: pluginStore.plugins.count,
+                                 isSelected: selectedCategory == Self.pluginsCategory) {
+                        selectedCategory = Self.pluginsCategory
+                    }
+                    .id(chipID(for: Self.pluginsCategory))
                     if derived.favoritesCount > 0 {
                         categoryChip(title: L10n.t("收藏", "Favorites"), count: derived.favoritesCount,
                                      isSelected: selectedCategory == Self.favoritesCategory) {
@@ -467,12 +472,6 @@ struct ContentView: View {
                         }
                         .id(chipID(for: item.name))
                     }
-                    categoryChip(title: L10n.t("插件", "Plugins"),
-                                 count: pluginStore.plugins.count,
-                                 isSelected: selectedCategory == Self.pluginsCategory) {
-                        selectedCategory = Self.pluginsCategory
-                    }
-                    .id(chipID(for: Self.pluginsCategory))
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)

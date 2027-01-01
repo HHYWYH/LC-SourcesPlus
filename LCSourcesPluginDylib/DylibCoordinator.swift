@@ -47,9 +47,17 @@ final class SourcesPlusCoordinator {
             self, selector: #selector(appListChanged),
             name: Notification.Name("LCUIAppListDidChangeNotification"), object: nil)
         DownloadManager.shared.cleanupStaleDownloads()
+        // Badge = app updates + plugin updates (approved newer
+        // version for a plugin we installed). Plugin catalog loads
+        // cache-first from the constructor path, so the badge is
+        // right before the tab is ever opened.
         updateCountCancellable = AppState.shared.$updateCount
+            .combineLatest(PluginCatalogStore.shared.$pluginUpdateCount)
             .receive(on: DispatchQueue.main)
-            .sink { [weak self] count in self?.applyBadge(count: count) }
+            .sink { [weak self] appCount, pluginCount in
+                self?.applyBadge(count: appCount + pluginCount)
+            }
+        Task { await PluginCatalogStore.shared.loadIfNeeded() }
         refreshBadgeIfStale()
         SilentInstall.shared.start()
     }
@@ -61,7 +69,8 @@ final class SourcesPlusCoordinator {
         hosting.view.backgroundColor = .systemGroupedBackground
         hosting.onWillAppear = { [weak self] in
             self?.refreshOnEnter()
-            self?.applyBadge(count: AppState.shared.updateCount)
+            self?.applyBadge(count: AppState.shared.updateCount
+                + PluginCatalogStore.shared.pluginUpdateCount)
         }
         hosting.onWillDisappear = {
             NotificationCenter.default.post(
