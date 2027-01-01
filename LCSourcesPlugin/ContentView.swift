@@ -338,7 +338,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (105)")
+            Text("v2.0.0 (106)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -405,7 +405,7 @@ struct ContentView: View {
                     Button {
                         state.setSortOrder(order)
                         if order == .stars {
-                            for entry in state.entries {
+                            for entry in state.entries where entry.app.stars == nil {
                                 repoStars.request(entry.githubRepo)
                             }
                         }
@@ -579,8 +579,8 @@ struct ContentView: View {
                 LazyVStack(spacing: 12) {
                     ForEach(derived.filtered) { entry in
                         AppCard(entry: entry,
-                                stars: entry.githubRepo.flatMap {
-                                    repoStars.stars[$0] },
+                                stars: entry.resolvedStars(
+                                    cached: repoStars.stars),
                                 showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),

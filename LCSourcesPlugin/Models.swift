@@ -71,6 +71,11 @@ struct SourceApp: Decodable, Sendable {
     var iconURLString: String?
     var category: String?
     var screenshotURLStrings: [String]
+    /// Optional source-provided GitHub star count / repo URL
+    /// (proposed AltStore source fields). When present they take
+    /// priority over client-side fetching, which is rate-limited.
+    var stars: Int?
+    var repoURLString: String?
     var versions: [AppVersion]
     /// Precomputed at decode: `versions.max` with version comparisons
     /// must not run per render/sort comparison.
@@ -79,7 +84,7 @@ struct SourceApp: Decodable, Sendable {
 
     enum CodingKeys: String, CodingKey {
         case name, bundleIdentifier, developerName, subtitle, localizedDescription
-        case iconURL, category, screenshots, versions
+        case iconURL, category, screenshots, versions, stars, repoURL
         // Legacy (pre-versions) fields
         case version, buildVersion, versionDate, date, releaseDate, versionDescription
         case downloadURL, size, minOSVersion
@@ -95,6 +100,10 @@ struct SourceApp: Decodable, Sendable {
         iconURLString = Flexible.decodeString(c, .iconURL)
         category = Flexible.decodeString(c, .category)
         screenshotURLStrings = Self.decodeScreenshots(c)
+        stars = Flexible.decodeStars(c, .stars)
+        repoURLString = Flexible.decodeString(c, .repoURL)?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        if repoURLString?.isEmpty == true { repoURLString = nil }
         let versionsOrNil = (try? c.decodeIfPresent([AppVersion].self, forKey: .versions)) ?? nil
         var decodedVersions = versionsOrNil ?? []
         if decodedVersions.isEmpty, let legacyVersion = Flexible.decodeString(c, .version) {
@@ -353,15 +362,37 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     var iconURL: URL?
     var screenshotURLs: [URL]
     var downloadURL: URL?
-    /// "owner/repo" parsed from a GitHub download URL; the
-    /// source JSON has no repo field, so this is the only
-    /// repo identity available for star counts.
+    /// "owner/repo" for star counts: the source-provided repoURL
+    /// when present, otherwise parsed from a GitHub download URL.
     var githubRepo: String? {
-        guard let downloadURL, downloadURL.host == "github.com"
-        else { return nil }
-        let parts = downloadURL.pathComponents.filter { $0 != "/" }
+        Self.githubRepo(from: app.repoURLString)
+            ?? Self.githubRepo(from: downloadURL?.absoluteString)
+    }
+
+    static func githubRepo(from raw: String?) -> String? {
+        guard let raw else { return nil }
+        let value = raw.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !value.isEmpty else { return nil }
+        let parts: [String]
+        if let url = URL(string: value), let host = url.host {
+            guard host == "github.com" || host == "www.github.com"
+            else { return nil }
+            parts = url.pathComponents.filter { $0 != "/" }
+        } else {
+            // Tolerate a bare "owner/repo" shorthand.
+            parts = value.split(separator: "/").map(String.init)
+            guard parts.count == 2 else { return nil }
+        }
         guard parts.count >= 2 else { return nil }
-        return "\(parts[0])/\(parts[1])"
+        var repo = parts[1]
+        if repo.hasSuffix(".git") { repo = String(repo.dropLast(4)) }
+        guard !parts[0].isEmpty, !repo.isEmpty else { return nil }
+        return "\(parts[0])/\(repo)"
+    }
+
+    /// Star count with source JSON first, then the fetched cache.
+    func resolvedStars(cached: [String: Int]) -> Int? {
+        app.stars ?? githubRepo.flatMap { cached[$0] }
     }
     var introduction: String?
     /// Latest version's release notes, shown in their own detail
@@ -672,8 +703,8 @@ enum EntrySorting {
             // count (non-GitHub download or not fetched yet)
             // go last.
             return entries.sorted { a, b in
-                let starsA = a.githubRepo.flatMap { stars[$0] }
-                let starsB = b.githubRepo.flatMap { stars[$0] }
+                let starsA = a.resolvedStars(cached: stars)
+                let starsB = b.resolvedStars(cached: stars)
                 if starsA != starsB {
                     guard let starsA else { return false }
                     guard let starsB else { return true }
@@ -760,6 +791,23 @@ enum Flexible {
         if let value = try? c.decodeIfPresent(Double.self, forKey: key) {
             if let whole = Int(exactly: value) { return String(whole) }
             return String(value)
+        }
+        return nil
+    }
+
+    /// Non-negative star count; tolerates Int, whole Double, and
+    /// numeric String, ignores anything else (incl. negatives).
+    static func decodeStars<K: CodingKey>(_ c: KeyedDecodingContainer<K>, _ key: K) -> Int? {
+        if let value = try? c.decodeIfPresent(Int.self, forKey: key) {
+            return value >= 0 ? value : nil
+        }
+        if let value = try? c.decodeIfPresent(Double.self, forKey: key),
+           let whole = Int(exactly: value) {
+            return whole >= 0 ? whole : nil
+        }
+        if let value = try? c.decodeIfPresent(String.self, forKey: key),
+           let parsed = Int(value.trimmingCharacters(in: .whitespaces)) {
+            return parsed >= 0 ? parsed : nil
         }
         return nil
     }
