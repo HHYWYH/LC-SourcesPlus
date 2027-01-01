@@ -21,8 +21,9 @@ check(version_m is not None, "MARKETING_VERSION present in project.yml")
 check(build_m is not None, "CURRENT_PROJECT_VERSION present in project.yml")
 VERSION = version_m.group(1) if version_m else ""
 BUILD = build_m.group(1) if build_m else ""
-catalog = (ROOT / "LCSourcesPlugin" / "PluginCatalog.swift").read_text(
-    encoding="utf-8")
+catalog = "\n".join(
+    p.read_text(encoding="utf-8")
+    for p in sorted((ROOT / "LCSourcesPlugin").glob("*.swift")))
 check(f'LCPluginVersion={VERSION}' in catalog,
       f"version marker matches project.yml ({VERSION})")
 check(f'LCPluginBuild={BUILD}' in catalog,

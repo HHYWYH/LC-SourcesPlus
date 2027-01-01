@@ -12,6 +12,14 @@ import SwiftUI
 /// The signing callback's ok=true is NOT trusted: the probe proved
 /// the signer silently skips bad files, so checkCodeSignature
 /// decides. On any failure nothing is moved into UIAddOns.
+enum PluginFileRollback {
+    static func restore(_ moved: [(from: URL, to: URL)]) {
+        for m in moved.reversed() {
+            try? FileManager.default.moveItem(at: m.to, to: m.from)
+        }
+    }
+}
+
 struct PluginInstallRecord: Codable, Equatable {
     var version: String
     var build: Int?
@@ -203,9 +211,7 @@ final class PluginImportController: ObservableObject {
                                              to: destination)
         } catch {
             try? FileManager.default.removeItem(at: tempDestination)
-            for m in moved.reversed() {
-                try? FileManager.default.moveItem(at: m.to, to: m.from)
-            }
+            PluginFileRollback.restore(moved)
             throw error
         }
         store.saveInstallRecord(
