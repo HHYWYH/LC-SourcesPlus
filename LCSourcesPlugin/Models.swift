@@ -669,15 +669,24 @@ enum EntrySortOrder: String, CaseIterable, Sendable {
 }
 
 enum EntrySorting {
+    /// Entries with an available (non-ignored) update pin to the
+    /// top regardless of sort order; within each group the chosen
+    /// order applies. Ignored updates do not pin (updateInfo is
+    /// nil for them).
     static func sorted(_ entries: [AppEntry], order: EntrySortOrder,
                        stars: [String: Int] = [:]) -> [AppEntry] {
+        let byOrder = sortedByOrder(entries, order: order, stars: stars)
+        return byOrder.filter { $0.updateInfo != nil }
+            + byOrder.filter { $0.updateInfo == nil }
+    }
+
+    private static func sortedByOrder(_ entries: [AppEntry],
+                                      order: EntrySortOrder,
+                                      stars: [String: Int]) -> [AppEntry] {
         switch order {
         case .recentlyUpdated:
-            // Updatable pinned first (favorites among them first of all),
-            // then release date descending; undated entries last.
+            // Release date descending; undated entries last.
             return entries.sorted { a, b in
-                let tierA = tier(a), tierB = tier(b)
-                if tierA != tierB { return tierA < tierB }
                 let dateA = a.latestReleaseDate, dateB = b.latestReleaseDate
                 if dateA != dateB {
                     guard let dateA else { return false }
@@ -713,11 +722,6 @@ enum EntrySorting {
                 return nameOrder(a, b)
             }
         }
-    }
-
-    private static func tier(_ entry: AppEntry) -> Int {
-        if entry.updateInfo != nil { return entry.isFavorite ? 0 : 1 }
-        return 2
     }
 
     private static func nameOrder(_ a: AppEntry, _ b: AppEntry) -> Bool {

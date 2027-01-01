@@ -96,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=110"
+    static let embeddedBuild = "LCPluginBuild=111"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -598,6 +598,11 @@ final class PluginCatalogStore: ObservableObject {
             "\(plugin.id)|\(plugin.approvedVersion)")
     }
 
+    /// Update available and not ignored by the user.
+    func hasUpdate(_ plugin: CatalogPlugin) -> Bool {
+        hasRawUpdate(plugin) && !isUpdateIgnored(plugin)
+    }
+
     func ignoreUpdate(_ plugin: CatalogPlugin) {
         ignoredPluginUpdates.insert(
             "\(plugin.id)|\(plugin.approvedVersion)")
@@ -727,12 +732,16 @@ struct PluginCatalogView: View {
 
     private var visible: [CatalogPlugin] {
         let query = searchText.lowercased()
-        guard !query.isEmpty else { return store.plugins }
-        return store.plugins.filter { plugin in
-            (plugin.name + " " + plugin.author + " "
-                + (plugin.localizedDescription ?? ""))
-                .lowercased().contains(query)
-        }
+        let filtered = query.isEmpty ? store.plugins
+            : store.plugins.filter { plugin in
+                (plugin.name + " " + plugin.author + " "
+                    + (plugin.localizedDescription ?? ""))
+                    .lowercased().contains(query)
+            }
+        // Plugins with an available (non-ignored) update pin to
+        // the top; catalog order is preserved within each group.
+        return filtered.filter { store.hasUpdate($0) }
+            + filtered.filter { !store.hasUpdate($0) }
     }
 
     var body: some View {
