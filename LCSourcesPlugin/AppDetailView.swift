@@ -182,7 +182,7 @@ struct AppDetailView: View {
         }
         if let repo = currentEntry.githubRepo,
            let count = repoStars.stars[repo] {
-            chips.append((text: RepoStars.format(count), isAccent: false))
+            chips.append((text: "★ " + RepoStars.format(count), isAccent: false))
         }
         return chips
     }
@@ -191,7 +191,15 @@ struct AppDetailView: View {
         ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(infoChips.enumerated()), id: \.offset) { _, chip in
-                    Text(chip.text)
+                    HStack(spacing: 4) {
+                        if chip.text.hasPrefix("★ ") {
+                            Image(systemName: "star.fill")
+                                .foregroundStyle(RepoStars.starColor)
+                            Text(String(chip.text.dropFirst(2)))
+                        } else {
+                            Text(chip.text)
+                        }
+                    }
                         .font(.subheadline)
                         .fontWeight(chip.isAccent ? .semibold : .medium)
                         .foregroundStyle(chip.isAccent ? Color(red: 0.145, green: 0.569, blue: 1)

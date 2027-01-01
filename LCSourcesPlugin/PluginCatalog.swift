@@ -28,6 +28,9 @@ struct CatalogPlugin: Identifiable, Equatable {
     /// declared in the catalog; deleted after uninstall +
     /// restart. Only catalog-declared, validated paths.
     let dataPaths: [String]
+    /// Star count baked into catalog.json at generation time;
+    /// nil until the catalog workflow fills it.
+    let stars: Int?
 
     var localizedDescription: String? {
         let text = L10n.t(descriptionZh ?? descriptionEn ?? "",
@@ -93,7 +96,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=104"
+    static let embeddedBuild = "LCPluginBuild=105"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -487,7 +490,8 @@ final class PluginCatalogStore: ObservableObject {
                     .flatMap(URL.init(string:)),
                 approvedSHA256: approved["sha256"] as? String,
                 dataPaths: (raw["dataPaths"] as? [String] ?? [])
-                    .filter(PluginCatalogStore.isSafeDataPath))
+                    .filter(PluginCatalogStore.isSafeDataPath),
+                stars: raw["stars"] as? Int)
         }
     }
 
@@ -859,7 +863,8 @@ struct PluginDefaultIcon: View {
 
 
 /// GitHub star counts, shared by plugin and IPA cards.
-/// Client-side fetch with a 24h cache (AppDefaults), deduped
+/// Client-side fetch with a 7-day cache (IPA entries;
+/// plugin stars come from catalog.json, see CatalogPlugin.stars) (AppDefaults), deduped
 /// in-flight requests, at most 4 concurrent, and a session
 /// stop on rate limiting (unauthenticated API: 60/hour/IP).
 /// Chosen over baking stars into catalog.json: no workflow
@@ -874,7 +879,7 @@ final class RepoStars: ObservableObject {
     private var queue: [String] = []
     private var rateLimited = false
     private static let cacheKey = "RepoStarsCache"
-    private static let ttl: TimeInterval = 24 * 3600
+    private static let ttl: TimeInterval = 7 * 24 * 3600
 
     init() {
         if let cache = AppDefaults.store.dictionary(
@@ -897,13 +902,17 @@ final class RepoStars: ObservableObject {
         return "\(parts[0])/\(parts[1])"
     }
 
+    /// GitHub's starred yellow (#E3B341).
+    static let starColor = Color(red: 0.890, green: 0.702,
+                                 blue: 0.255)
+
     static func format(_ count: Int) -> String {
         if count >= 1000 {
             let value = Double(count) / 1000
-            return String(format: "★ %.1fk", value)
+            return String(format: "%.1fk", value)
                 .replacingOccurrences(of: ".0k", with: "k")
         }
-        return "★ \(count)"
+        return "\(count)"
     }
 
     func request(_ repo: String?) {
@@ -995,8 +1004,13 @@ struct PluginCard: View {
                     HStack(spacing: 6) {
                         Text(plugin.author)
                             .lineLimit(1)
-                        if let count = repoStars.stars[plugin.repo] {
-                            Text(RepoStars.format(count))
+                        if let count = plugin.stars
+                            ?? repoStars.stars[plugin.repo] {
+                            HStack(spacing: 3) {
+                                Image(systemName: "star.fill")
+                                    .foregroundStyle(RepoStars.starColor)
+                                Text(RepoStars.format(count))
+                            }
                         }
                     }
                     .font(.subheadline)
@@ -1366,13 +1380,21 @@ struct PluginDetailView: View {
                 ? L10n.t("有源码", "Source available")
                 : L10n.t("无源码", "No source"), false),
         ]
-        if let count = repoStars.stars[plugin.repo] {
-            chips.append((RepoStars.format(count), false))
+        if let count = plugin.stars ?? repoStars.stars[plugin.repo] {
+            chips.append(("★ " + RepoStars.format(count), false))
         }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in
-                    Text(chip.text)
+                    HStack(spacing: 4) {
+                        if chip.text.hasPrefix("★ ") {
+                            Image(systemName: "star.fill")
+                                .foregroundStyle(RepoStars.starColor)
+                            Text(String(chip.text.dropFirst(2)))
+                        } else {
+                            Text(chip.text)
+                        }
+                    }
                         .font(.subheadline)
                         .fontWeight(chip.isAccent ? .semibold : .medium)
                         .foregroundStyle(chip.isAccent

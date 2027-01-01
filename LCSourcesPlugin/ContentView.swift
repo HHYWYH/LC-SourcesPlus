@@ -338,7 +338,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (104)")
+            Text("v2.0.0 (105)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -587,7 +587,6 @@ struct ContentView: View {
                                 onOpen: { selectedEntry = entry },
                                 onInstall: { install(entry) })
                             .equatable()
-                            .onAppear { repoStars.request(entry.githubRepo) }
                             .contextMenu {
                                 Button {
                                     state.toggleFavorite(entry)
@@ -787,7 +786,11 @@ struct AppCard: View, Equatable {
                                 .lineLimit(1)
                         }
                         if let stars {
-                            Text(RepoStars.format(stars))
+                            HStack(spacing: 3) {
+                                Image(systemName: "star.fill")
+                                    .foregroundStyle(RepoStars.starColor)
+                                Text(RepoStars.format(stars))
+                            }
                         }
                     }
                     .font(.subheadline)
