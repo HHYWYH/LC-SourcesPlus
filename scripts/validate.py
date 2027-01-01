@@ -13,11 +13,11 @@ def check(condition, message):
 
 text = (ROOT / "project.yml").read_text(encoding="utf-8")
 check('MARKETING_VERSION: "2.0.0"' in text, "version is 2.0.0")
-check('CURRENT_PROJECT_VERSION: "109"' in text, "build number is 109")
+check('CURRENT_PROJECT_VERSION: "110"' in text, "build number is 110")
 catalog = (ROOT / "LCSourcesPlugin" / "PluginCatalog.swift").read_text(
     encoding="utf-8")
 check('LCPluginVersion=2.0.0' in catalog, "version marker embedded")
-check('LCPluginBuild=109' in catalog, "build marker embedded")
+check('LCPluginBuild=110' in catalog, "build marker embedded")
 check('PluginOneTapImportEnabled' in catalog,
       "one-tap import opt-in present")
 check('PluginSourceEnabled' in catalog

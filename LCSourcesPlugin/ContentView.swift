@@ -346,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (109)")
+            Text("v2.0.0 (110)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -487,7 +487,8 @@ struct ContentView: View {
                         categoryChip(title: L10n.t("插件", "Plugins"),
                                      count: pluginStore.plugins.count,
                                      isSelected: selectedCategory == Self.pluginsCategory,
-                                     showsUpdateDot: pluginStore.pluginUpdateCount > 0) {
+                                     showsUpdateDot: pluginStore.pluginUpdateCount > 0,
+                                     updateDotColor: .orange) {
                             selectedCategory = Self.pluginsCategory
                         }
                         .id(chipID(for: Self.pluginsCategory))
@@ -545,6 +546,7 @@ struct ContentView: View {
 
     private func categoryChip(title: String, count: Int, isSelected: Bool,
                               showsUpdateDot: Bool = false,
+                              updateDotColor: Color = .red,
                               action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text("\(title) (\(count))")
@@ -556,13 +558,14 @@ struct ContentView: View {
                 .background(isSelected ? Color(red: 0.145, green: 0.569, blue: 1)
                                        : Color.secondary.opacity(0.12),
                             in: Capsule())
-                // Plain red dot, no number: the merged tab badge
+                // Plain dot, no number: the merged tab badge
                 // already carries the count; this only says which
-                // side (installed apps vs plugins) has updates.
+                // side has updates (red = installed apps,
+                // orange = plugins).
                 .overlay(alignment: .topTrailing) {
                     if showsUpdateDot {
                         Circle()
-                            .fill(Color.red)
+                            .fill(updateDotColor)
                             .frame(width: 8, height: 8)
                             .offset(x: 1, y: -1)
                     }

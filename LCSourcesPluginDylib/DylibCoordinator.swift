@@ -55,7 +55,8 @@ final class SourcesPlusCoordinator {
             .combineLatest(PluginCatalogStore.shared.$pluginUpdateCount)
             .receive(on: DispatchQueue.main)
             .sink { [weak self] appCount, pluginCount in
-                self?.applyBadge(count: appCount + pluginCount)
+                self?.applyBadge(count: appCount + pluginCount,
+                                 hasPluginUpdate: pluginCount > 0)
             }
         Task { await PluginCatalogStore.shared.loadIfNeeded() }
         refreshBadgeIfStale()
@@ -69,8 +70,11 @@ final class SourcesPlusCoordinator {
         hosting.view.backgroundColor = .systemGroupedBackground
         hosting.onWillAppear = { [weak self] in
             self?.refreshOnEnter()
-            self?.applyBadge(count: AppState.shared.updateCount
-                + PluginCatalogStore.shared.pluginUpdateCount)
+            self?.applyBadge(
+                count: AppState.shared.updateCount
+                    + PluginCatalogStore.shared.pluginUpdateCount,
+                hasPluginUpdate:
+                    PluginCatalogStore.shared.pluginUpdateCount > 0)
         }
         hosting.onWillDisappear = {
             NotificationCenter.default.post(
@@ -117,13 +121,51 @@ final class SourcesPlusCoordinator {
         }
     }
 
-    private func applyBadge(count: Int) {
-        if setOfficialBadge(count) { return }
-        // Older nightlies without the badge API: set it directly
-        // on our tab item by title (verified on device).
-        let items = hostingController?.tabBarController?.tabBar.items ?? []
-        for item in items where item.title == "源+" || item.title == "Sources+" {
-            item.badgeValue = count > 0 ? "\(count)" : nil
+    /// Badge colour distinguishes the update source: orange
+    /// when a plugin update is pending (even if app updates
+    /// also exist), red for app updates only.
+    private func applyBadge(count: Int, hasPluginUpdate: Bool) {
+        let color: UIColor = hasPluginUpdate ? .systemOrange : .systemRed
+        if !setOfficialBadge(count) {
+            // Older nightlies without the badge API: set it
+            // directly on our tab item by title (verified on
+            // device).
+            for item in ownTabItems() {
+                item.badgeValue = count > 0 ? "\(count)" : nil
+            }
+        }
+        // The official API only carries the badge text, so set
+        // the colour on the tab item itself afterwards. If the
+        // tab bar is not reachable yet (badge set from the
+        // constructor before any window exists), onWillAppear
+        // re-applies and colours it then.
+        for item in ownTabItems() {
+            item.badgeColor = color
+        }
+    }
+
+    /// Our tab item(s), found via the hosting controller when
+    /// available, else by scanning window tab bars by title.
+    private func ownTabItems() -> [UITabBarItem] {
+        var items = hostingController?.tabBarController?.tabBar.items ?? []
+        if items.isEmpty {
+            for scene in UIApplication.shared.connectedScenes {
+                guard let windowScene = scene as? UIWindowScene else { continue }
+                for window in windowScene.windows {
+                    collectTabItems(in: window, into: &items)
+                }
+            }
+        }
+        return items.filter { $0.title == "源+" || $0.title == "Sources+" }
+    }
+
+    private func collectTabItems(in view: UIView,
+                                 into items: inout [UITabBarItem]) {
+        if let tabBar = view as? UITabBar {
+            items.append(contentsOf: tabBar.items ?? [])
+        }
+        for subview in view.subviews {
+            collectTabItems(in: subview, into: &items)
         }
     }
 
