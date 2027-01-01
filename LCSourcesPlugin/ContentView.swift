@@ -162,6 +162,20 @@ struct ContentView: View {
                     PluginDetailView(store: pluginStore, plugin: plugin)
                 }
             }
+            .overlay(alignment: .bottom) {
+                if let notice = pluginStore.cleanupNotice {
+                    Text(notice)
+                        .font(.caption)
+                        .padding(.horizontal, 12).padding(.vertical, 7)
+                        .background(.thinMaterial, in: Capsule())
+                        .padding(.bottom, 12)
+                        .task {
+                            try? await Task.sleep(
+                                nanoseconds: 4_000_000_000)
+                            pluginStore.cleanupNotice = nil
+                        }
+                }
+            }
             .sheet(isPresented: $showingHistory) {
                 HistoryView()
                     .environmentObject(state)
@@ -322,7 +336,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (99)")
+            Text("v2.0.0 (100)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {

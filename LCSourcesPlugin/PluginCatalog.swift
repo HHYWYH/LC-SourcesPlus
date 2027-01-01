@@ -24,6 +24,10 @@ struct CatalogPlugin: Identifiable, Equatable {
     let approvedUUIDs: [String]
     let approvedAssetURL: URL?
     let approvedSHA256: String?
+    /// Documents-relative data folders the plugin creates,
+    /// declared in the catalog; deleted after uninstall +
+    /// restart. Only catalog-declared, validated paths.
+    let dataPaths: [String]
 
     var localizedDescription: String? {
         let text = L10n.t(descriptionZh ?? descriptionEn ?? "",
@@ -89,7 +93,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=99"
+    static let embeddedBuild = "LCPluginBuild=100"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -171,6 +175,9 @@ final class PluginCatalogStore: ObservableObject {
     private static let recordsKey = "PluginInstallRecords"
     private static let riskKey = "PluginImportRiskAcknowledged"
     private static let oneTapKey = "PluginOneTapImportEnabled"
+    private static let pendingCleanupKey = "PluginPendingDataCleanup"
+    /// Shown once after pending data cleanup ran at launch.
+    @Published var cleanupNotice: String?
     /// One-tap import is opt-in (default off, like Silent
     /// Install). Absent key reads false, so new and upgrading
     /// users both start off; existing install records are
@@ -190,6 +197,77 @@ final class PluginCatalogStore: ObservableObject {
                [String: PluginInstallRecord].self, from: data) {
             installRecords = decoded
         }
+        runPendingDataCleanup()
+    }
+
+    /// Data paths must stay inside Documents and never point at
+    /// LiveContainer/system folders. Applied both when parsing
+    /// the catalog and again before deleting, so a tampered
+    /// catalog or defaults entry cannot escape.
+    static func isSafeDataPath(_ path: String) -> Bool {
+        let blocked: Set<String> = [
+            "Tweaks", "Applications", "Data", "SideStore",
+            "SideStoreTranslator", "LCOrbit", "PluginBackups",
+            "PluginImport.log",
+        ]
+        let parts = path.split(separator: "/",
+                               omittingEmptySubsequences: false)
+        guard !path.isEmpty, !path.hasPrefix("/"),
+              !parts.isEmpty,
+              let first = parts.first, !blocked.contains(String(first))
+        else { return false }
+        return parts.allSatisfy {
+            !$0.isEmpty && $0 != "." && $0 != ".."
+        }
+    }
+
+    /// Uninstall records declared data folders here; they are
+    /// deleted on the next launch, when the plugin code is no
+    /// longer loaded and cannot recreate them.
+    private func runPendingDataCleanup() {
+        guard let pending = AppDefaults.store.dictionary(
+                forKey: Self.pendingCleanupKey) as? [String: String],
+              !pending.isEmpty,
+              let documents = FileManager.default.urls(
+                for: .documentDirectory, in: .userDomainMask).first
+        else { return }
+        var cleaned: [String] = []
+        for (path, pluginName) in pending
+        where Self.isSafeDataPath(path) {
+            let url = documents.appendingPathComponent(path)
+            if FileManager.default.fileExists(atPath: url.path),
+               (try? FileManager.default.removeItem(at: url)) != nil {
+                cleaned.append(pluginName)
+            }
+        }
+        AppDefaults.store.removeObject(forKey: Self.pendingCleanupKey)
+        AppDefaults.store.synchronize()
+        if !cleaned.isEmpty {
+            let names = Array(Set(cleaned)).sorted()
+                .joined(separator: "、")
+            cleanupNotice = L10n.t(
+                "已清理 \(names) 的数据文件夹",
+                "Cleaned up data folders for \(names)")
+        }
+    }
+
+    private func scheduleDataCleanup(for plugin: CatalogPlugin) {
+        let paths = plugin.dataPaths.filter(Self.isSafeDataPath)
+        guard !paths.isEmpty else { return }
+        var pending = AppDefaults.store.dictionary(
+            forKey: Self.pendingCleanupKey) as? [String: String] ?? [:]
+        for path in paths { pending[path] = plugin.name }
+        AppDefaults.store.set(pending, forKey: Self.pendingCleanupKey)
+        // Must survive an immediate exit(0) from the dialog.
+        AppDefaults.store.synchronize()
+    }
+
+    /// iOS has no restart-self API; exiting is the closest
+    /// shortcut. State is flushed first so install records and
+    /// pending cleanup survive.
+    func exitNow() {
+        AppDefaults.store.synchronize()
+        exit(0)
     }
 
     var riskAcknowledged: Bool {
@@ -268,6 +346,7 @@ final class PluginCatalogStore: ObservableObject {
             persistRecords()
             removed = true
         }
+        scheduleDataCleanup(for: plugin)
         refreshInstallStates()
         return removed
     }
@@ -360,7 +439,9 @@ final class PluginCatalogStore: ObservableObject {
                 approvedUUIDs: uuids.map { $0.uppercased() },
                 approvedAssetURL: (approved["assetURL"] as? String)
                     .flatMap(URL.init(string:)),
-                approvedSHA256: approved["sha256"] as? String)
+                approvedSHA256: approved["sha256"] as? String,
+                dataPaths: (raw["dataPaths"] as? [String] ?? [])
+                    .filter(PluginCatalogStore.isSafeDataPath))
         }
     }
 
@@ -962,21 +1043,34 @@ struct PluginDetailView: View {
                 ? L10n.t("删除源+ 的插件文件后，彻底重启 LiveContainer 后「插件」分类会随之消失，源+ 标签页也不再出现。需要时可手动重新导入 dylib。",
                          "After deleting Sources+'s own plugin file and fully restarting LiveContainer, the Plugins category and the Sources+ tab will disappear. You can re-import the dylib manually later.")
                 : L10n.t("将删除 \(plugin.installName) 及镜像副本和安装记录。正在运行的插件无法热卸载，彻底重启 LiveContainer 后才真正消失。",
-                         "This deletes \(plugin.installName), any mirror copies and the install record. A running plugin cannot be hot-unloaded; fully restart LiveContainer for it to disappear."))
+                         "This deletes \(plugin.installName), any mirror copies and the install record. A running plugin cannot be hot-unloaded; fully restart LiveContainer for it to disappear.")
+                + (plugin.dataPaths.isEmpty ? "" : L10n.t(
+                    "\n\n重启后还将自动删除它的数据文件夹：\n"
+                        + plugin.dataPaths
+                            .map { "Documents/\($0)" }
+                            .joined(separator: "\n"),
+                    "\n\nAfter restart its data folders will also be deleted:\n"
+                        + plugin.dataPaths
+                            .map { "Documents/\($0)" }
+                            .joined(separator: "\n"))))
         }
         .alert(L10n.t("导入完成", "Import Complete"),
                isPresented: $showingDone) {
-            Button(L10n.t("好", "OK"), role: .cancel) {}
+            Button(L10n.t("立即退出", "Exit Now")) { store.exitNow() }
+            Button(L10n.t("稍后", "Later"), role: .cancel) {}
         } message: {
-            Text(L10n.t("已导入 \(plugin.name) v\(plugin.approvedVersion)。彻底重启 LiveContainer 后生效。\n\n\(PluginPaths.rescueText)",
-                        "Imported \(plugin.name) v\(plugin.approvedVersion). Fully restart LiveContainer to activate it.\n\n\(PluginPaths.rescueText)"))
+            Text(L10n.t("已导入 \(plugin.name) v\(plugin.approvedVersion)。退出后重新打开 LiveContainer 生效。\n\n\(PluginPaths.rescueText)",
+                        "Imported \(plugin.name) v\(plugin.approvedVersion). Exit and reopen LiveContainer to activate it.\n\n\(PluginPaths.rescueText)"))
         }
         .alert(L10n.t("已卸载", "Uninstalled"),
                isPresented: $showingUninstalled) {
-            Button(L10n.t("好", "OK"), role: .cancel) {}
+            Button(L10n.t("立即退出", "Exit Now")) { store.exitNow() }
+            Button(L10n.t("稍后", "Later"), role: .cancel) {}
         } message: {
-            Text(L10n.t("文件已删除，彻底重启 LiveContainer 后真正消失。",
-                        "Files deleted. Fully restart LiveContainer for the plugin to disappear."))
+            Text(L10n.t("文件已删除，退出后重新打开 LiveContainer 真正消失。"
+                        + (plugin.dataPaths.isEmpty ? "" : "数据文件夹将在下次启动时自动清理。"),
+                        "Files deleted. Exit and reopen LiveContainer for the plugin to disappear."
+                        + (plugin.dataPaths.isEmpty ? "" : " Its data folders will be cleaned up on next launch.")))
         }
         .alert(L10n.t("上次导入日志", "Last Import Log"),
                isPresented: Binding(get: { importLogText != nil },
