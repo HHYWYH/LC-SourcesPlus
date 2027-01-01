@@ -336,7 +336,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.0.0 (101)")
+            Text("v2.0.0 (102)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -440,7 +440,9 @@ struct ContentView: View {
     private func switchCategory(translation: CGSize, derived: Derived) {
         let dx = translation.width, dy = translation.height
         guard abs(dx) > 60, abs(dx) > abs(dy) * 1.5 else { return }
-        let tabs: [String?] = [Self.installedCategory, Self.pluginsCategory]
+        let tabs: [String?] = [Self.installedCategory]
+            + (pluginStore.pluginSourceEnabled
+                ? [Self.pluginsCategory] : [])
             + (derived.favoritesCount > 0 ? [Self.favoritesCategory] : []) + [nil]
             + derived.categoryCounts.map { $0.name as String? }
         guard tabs.count > 1 else { return }
@@ -461,12 +463,14 @@ struct ContentView: View {
                         selectedCategory = Self.installedCategory
                     }
                     .id(chipID(for: Self.installedCategory))
-                    categoryChip(title: L10n.t("插件", "Plugins"),
-                                 count: pluginStore.plugins.count,
-                                 isSelected: selectedCategory == Self.pluginsCategory) {
-                        selectedCategory = Self.pluginsCategory
+                    if pluginStore.pluginSourceEnabled {
+                        categoryChip(title: L10n.t("插件", "Plugins"),
+                                     count: pluginStore.plugins.count,
+                                     isSelected: selectedCategory == Self.pluginsCategory) {
+                            selectedCategory = Self.pluginsCategory
+                        }
+                        .id(chipID(for: Self.pluginsCategory))
                     }
-                    .id(chipID(for: Self.pluginsCategory))
                     if derived.favoritesCount > 0 {
                         categoryChip(title: L10n.t("收藏", "Favorites"), count: derived.favoritesCount,
                                      isSelected: selectedCategory == Self.favoritesCategory) {
@@ -489,6 +493,11 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 16)
                 .padding(.vertical, 6)
+            }
+            .onChange(of: pluginStore.pluginSourceEnabled) { enabled in
+                if !enabled && selectedCategory == Self.pluginsCategory {
+                    selectedCategory = Self.installedCategory
+                }
             }
             .onChange(of: derived.favoritesCount) { count in
                 if count == 0 && selectedCategory == Self.favoritesCategory {
@@ -531,7 +540,8 @@ struct ContentView: View {
 
     @ViewBuilder
     private func content(_ derived: Derived) -> some View {
-        if selectedCategory == Self.pluginsCategory {
+        if selectedCategory == Self.pluginsCategory
+            && pluginStore.pluginSourceEnabled {
             PluginCatalogView(store: pluginStore, searchText: searchText) {
                 selectedPlugin = $0
             }
@@ -1114,6 +1124,7 @@ struct InstalledDiagnosticsView: View {
 /// Self-managed source list: add by URL, swipe to delete.
 struct ManageSourcesView: View {
     @EnvironmentObject private var state: AppState
+    @ObservedObject private var pluginStore = PluginCatalogStore.shared
     @Environment(\.dismiss) private var dismiss
     @State private var newURL = ""
     @State private var errorMessage: String?
@@ -1170,6 +1181,36 @@ struct ManageSourcesView: View {
                             Task { await state.removeManagedSource(urls[index]) }
                         }
                     }
+                }
+                // Plugin sources are separate from IPA sources:
+                // a catalog decides which host plugins are
+                // offered, so custom plugin sources are not
+                // open yet — only the built-in catalog, which
+                // can be disabled (hides the Plugins category).
+                Section {
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(L10n.t("插件目录（内置）",
+                                        "Plugin Catalog (Built-in)"))
+                                .font(.body)
+                            Text(PluginCatalogStore.catalogURL
+                                .absoluteString)
+                                .font(.footnote)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                        }
+                        Spacer()
+                        Toggle("", isOn: Binding(
+                            get: { pluginStore.pluginSourceEnabled },
+                            set: { pluginStore
+                                .setPluginSourceEnabled($0) }))
+                            .labelsHidden()
+                    }
+                } header: {
+                    Text(L10n.t("插件源", "Plugin Sources"))
+                } footer: {
+                    Text(L10n.t("停用后「插件」分类隐藏，角标不再计插件更新。暂不支持添加自定义插件源。",
+                                "Disabling hides the Plugins category and stops counting plugin updates in the badge. Custom plugin sources are not supported yet."))
                 }
             }
             .navigationTitle(L10n.t("管理源", "Manage Sources"))

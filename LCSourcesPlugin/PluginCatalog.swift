@@ -93,7 +93,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.0.0"
-    static let embeddedBuild = "LCPluginBuild=101"
+    static let embeddedBuild = "LCPluginBuild=102"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -176,6 +176,8 @@ final class PluginCatalogStore: ObservableObject {
     private static let riskKey = "PluginImportRiskAcknowledged"
     private static let oneTapKey = "PluginOneTapImportEnabled"
     private static let pendingCleanupKey = "PluginPendingDataCleanup"
+    private static let pluginSourceKey = "PluginSourceEnabled"
+    private static let notesCacheKey = "PluginReleaseNotesCache"
     /// Shown once after pending data cleanup ran at launch.
     @Published var cleanupNotice: String?
     /// One-tap import is opt-in (default off, like Silent
@@ -183,11 +185,20 @@ final class PluginCatalogStore: ObservableObject {
     /// users both start off; existing install records are
     /// untouched.
     @Published private(set) var oneTapImportEnabled = false
+    /// Built-in plugin source (catalog) switch, shown under
+    /// Manage Sources. Default on; disabling hides the Plugins
+    /// category chip and drops plugin updates from the badge.
+    @Published private(set) var pluginSourceEnabled = true
     private(set) var installRecords: [String: PluginInstallRecord] = [:]
 
     init() {
         oneTapImportEnabled =
             AppDefaults.store.bool(forKey: Self.oneTapKey)
+        // Absent key = enabled (also old backups without the
+        // field restore as enabled).
+        pluginSourceEnabled =
+            AppDefaults.store.object(forKey: Self.pluginSourceKey)
+                as? Bool ?? true
         // Keep the embedded version markers referenced so the
         // linker does not strip them from the dylib.
         _ = PluginVersionMarker.embeddedVersion
@@ -284,6 +295,33 @@ final class PluginCatalogStore: ObservableObject {
         // notice, so importing does not prompt a second time.
         if enabled { acknowledgeRisk() }
     }
+    func setPluginSourceEnabled(_ enabled: Bool) {
+        pluginSourceEnabled = enabled
+        AppDefaults.store.set(enabled, forKey: Self.pluginSourceKey)
+        // Recompute so the badge drops plugin updates at once.
+        refreshInstallStates()
+    }
+
+    /// Upstream release notes cached per plugin id + version so
+    /// the detail page shows them instantly instead of popping
+    /// in after the GitHub API round-trip. A version change
+    /// invalidates the entry.
+    func cachedReleaseNotes(for plugin: CatalogPlugin) -> String? {
+        guard let cache = AppDefaults.store.dictionary(
+                forKey: Self.notesCacheKey) as? [String: [String: String]],
+              let entry = cache[plugin.id],
+              entry["version"] == plugin.approvedVersion,
+              let text = entry["text"], !text.isEmpty else { return nil }
+        return text
+    }
+    func cacheReleaseNotes(_ text: String, for plugin: CatalogPlugin) {
+        var cache = AppDefaults.store.dictionary(
+            forKey: Self.notesCacheKey) as? [String: [String: String]] ?? [:]
+        cache[plugin.id] = ["version": plugin.approvedVersion,
+                            "text": text]
+        AppDefaults.store.set(cache, forKey: Self.notesCacheKey)
+    }
+
     func installRecord(for id: String) -> PluginInstallRecord? {
         installRecords[id]
     }
@@ -490,12 +528,12 @@ final class PluginCatalogStore: ObservableObject {
         // Badge: only plugins we installed (record present) whose
         // approved version moved past the recorded one. Unknown
         // local installs never guess an update.
-        pluginUpdateCount = plugins.filter { plugin in
+        pluginUpdateCount = pluginSourceEnabled ? plugins.filter { plugin in
             guard let record = installRecords[plugin.id],
                   states[plugin.id] != .notInstalled else { return false }
             return VersionComparator.compare(
                 plugin.approvedVersion, record.version) == .orderedDescending
-        }.count
+        }.count : 0
     }
 
     func name(forPluginID id: String) -> String {
@@ -908,6 +946,7 @@ struct PluginDetailView: View {
     @Environment(\.openURL) private var openURL
     @StateObject private var importer = PluginImportController()
     @State private var releaseNotes: String?
+    @State private var notesResolved = false
     @State private var showingOverwrite = false
     @State private var showingUninstall = false
     @State private var showingDone = false
@@ -955,6 +994,26 @@ struct PluginDetailView: View {
                     section(L10n.t("发布说明 · v\(plugin.approvedVersion)",
                                    "What's New · v\(plugin.approvedVersion)")) {
                         ReleaseNotesText(text: releaseNotes)
+                    }
+                } else if !notesResolved, plugin.releaseTag != nil {
+                    // Placeholder while the first (uncached) fetch
+                    // runs, so the section does not pop in and
+                    // shove the content below it.
+                    section(L10n.t("发布说明 · v\(plugin.approvedVersion)",
+                                   "What's New · v\(plugin.approvedVersion)")) {
+                        HStack(spacing: 8) {
+                            ProgressView()
+                            Text(L10n.t("正在读取发布说明…",
+                                        "Loading release notes…"))
+                                .font(.subheadline)
+                                .foregroundStyle(.secondary)
+                        }
+                        .frame(maxWidth: .infinity, minHeight: 72,
+                               alignment: .leading)
+                        .padding(14)
+                        .background(
+                            Color(.secondarySystemGroupedBackground),
+                            in: RoundedRectangle(cornerRadius: 16))
                     }
                 }
                 section(L10n.t("信息", "Information")) {
@@ -1304,10 +1363,12 @@ struct PluginDetailView: View {
             Group {
                 switch importer.phase {
                 case .downloading(let fraction):
+                    // Same ring + label as the app detail page.
                     HStack(spacing: 8) {
-                        ProgressView(value: fraction)
-                        Text(L10n.t("下载中 \(Int(fraction * 100))%",
-                                    "Downloading \(Int(fraction * 100))%"))
+                        DownloadProgressRing(fraction: fraction,
+                                             color: .white, size: 26)
+                        Text(L10n.t("下载中 · 点按取消",
+                                    "Downloading · Tap to Cancel"))
                             .font(.subheadline)
                             .fontWeight(.semibold)
                             .lineLimit(1)
@@ -1330,21 +1391,15 @@ struct PluginDetailView: View {
             .padding(.horizontal, 14)
             .background(Color(red: 0.145, green: 0.569, blue: 1),
                         in: RoundedRectangle(cornerRadius: 14))
-            if case .downloading = importer.phase {
-                Button {
+            .contentShape(RoundedRectangle(cornerRadius: 14))
+            .onTapGesture {
+                if case .downloading = importer.phase {
                     importer.cancel()
-                } label: {
-                    Text(L10n.t("取消", "Cancel"))
-                        .font(.subheadline)
-                        .fontWeight(.semibold)
-                        .foregroundStyle(.red)
-                        .padding(.horizontal, 18)
-                        .padding(.vertical, 13)
-                        .background(Color.secondary.opacity(0.12),
-                                    in: RoundedRectangle(cornerRadius: 14))
                 }
-                .buttonStyle(.plain)
             }
+            // Downloading: tapping the row cancels, like the
+            // app detail primary button. Working phases are
+            // not cancellable and show text status only.
         }
     }
 
@@ -1438,7 +1493,13 @@ struct PluginDetailView: View {
     /// Best-effort upstream release notes for the approved
     /// version. Any failure just hides the section.
     private func loadReleaseNotes() async {
-        guard releaseNotes == nil, let tag = plugin.releaseTag,
+        // Cached notes show immediately; the fetch below only
+        // refreshes them in the background.
+        if releaseNotes == nil {
+            releaseNotes = store.cachedReleaseNotes(for: plugin)
+        }
+        defer { notesResolved = true }
+        guard let tag = plugin.releaseTag,
               let encoded = tag.addingPercentEncoding(
                   withAllowedCharacters: .urlPathAllowed),
               let url = URL(string:
@@ -1458,7 +1519,9 @@ struct PluginDetailView: View {
         let trimmed = body.trimmingCharacters(
             in: .whitespacesAndNewlines)
         if !trimmed.isEmpty {
-            releaseNotes = String(trimmed.prefix(8000))
+            let text = String(trimmed.prefix(8000))
+            releaseNotes = text
+            store.cacheReleaseNotes(text, for: plugin)
         }
     }
 

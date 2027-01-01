@@ -71,6 +71,10 @@ struct HistoryBackup: Codable {
     var s: [[String]] = []
     /// [bundleID, name, version, sourceURL, downloadURL]
     var a: [[String]] = []
+    /// Built-in plugin source enabled. Optional so backups
+    /// from older versions (field absent) restore as enabled;
+    /// older versions ignore the unknown key.
+    var p: Bool?
 }
 
 // MARK: - History store
@@ -194,7 +198,11 @@ final class HistoryStore: ObservableObject {
             }
         }
         if changed {
-            sources.sort {
+            if let pluginSourceEnabled = backup.p {
+            PluginCatalogStore.shared
+                .setPluginSourceEnabled(pluginSourceEnabled)
+        }
+        sources.sort {
                 $0.name.localizedCaseInsensitiveCompare($1.name)
                     == .orderedAscending
             }
@@ -408,7 +416,8 @@ final class HistoryStore: ObservableObject {
             v: 1,
             s: sources.map { [$0.name, $0.url] },
             a: apps.map { [$0.bundleIdentifier, $0.name, $0.version,
-                           $0.sourceURL, $0.downloadURL] })
+                           $0.sourceURL, $0.downloadURL] },
+            p: PluginCatalogStore.shared.pluginSourceEnabled)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         return (try? encoder.encode(backup)) ?? Data()
@@ -437,6 +446,10 @@ final class HistoryStore: ObservableObject {
                     sourceURL: row.count > 3 ? row[3] : "",
                     downloadURL: row.count > 4 ? row[4] : ""))
             }
+        }
+        if let pluginSourceEnabled = backup.p {
+            PluginCatalogStore.shared
+                .setPluginSourceEnabled(pluginSourceEnabled)
         }
         sources.sort {
             $0.name.localizedCaseInsensitiveCompare($1.name)
