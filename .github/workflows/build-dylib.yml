@@ -28,6 +28,21 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Run logic tests (iOS simulator)
+        run: |
+          xcodebuild -version
+          UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -n 1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
+          if [ -z "$UDID" ]; then
+            echo "No available iPhone simulator" >&2
+            xcrun simctl list devices available >&2
+            exit 1
+          fi
+          echo "Test destination UDID: $UDID"
+          xcodebuild test \
+            -project LCSourcesPlus.xcodeproj \
+            -scheme LCSourcesPlusTests \
+            -destination "platform=iOS Simulator,id=$UDID"
+
       - name: Build (Release, unsigned)
         run: |
           xcodebuild \
