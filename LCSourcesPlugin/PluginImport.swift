@@ -359,9 +359,15 @@ enum PluginHostSymbols {
                 }
             }
         guard ok else {
+            // Full error (with temp path) goes to the log only;
+            // the alert shows a short reason + error code.
+            PluginImportLog.step(
+                "sign error: \(error?.localizedDescription ?? "unknown")")
+            let code = error.map { "（\($0.code)）" } ?? ""
+            let codeEN = error.map { " (\($0.code))" } ?? ""
             throw PluginImportError(L10n.t(
-                "签名失败，未移入。\(error?.localizedDescription ?? "")",
-                "Signing failed; nothing was installed. \(error?.localizedDescription ?? "")"))
+                "签名失败，未移入\(code)。",
+                "Signing failed; nothing was installed\(codeEN)."))
         }
     }
 
@@ -377,11 +383,14 @@ enum PluginHostSymbols {
     }
 
     /// Some upstream dylibs ship without LC_CODE_SIGNATURE
-    /// (no signature space reserved, e.g. LC-iOSNative v1.5);
-    /// LiveContainer's signer crashes on those instead of
-    /// erroring (device-verified builds 92/94/95: crash inside
-    /// sign, probe samples with -Wl,-adhoc_codesign signed
-    /// fine). For thin arm64, inject the load command into
+    /// (no signature space reserved, e.g. LC-iOSNative v1.5).
+    /// Evidence so far (inference, not yet device-verified
+    /// end to end): builds 92/94/95 crashed inside sign on
+    /// such a file while probe samples with
+    /// -Wl,-adhoc_codesign signed fine, and build 97 stopped
+    /// crashing once signature space was injected (but then
+    /// failed with errSecCSSignatureInvalid -67045, see
+    /// below). For thin arm64, inject the load command into
     /// the slack after the existing load commands and reserve
     /// signature space at EOF, extending __LINKEDIT, so the
     /// signer has room. Fat binaries without signature space
@@ -469,8 +478,8 @@ enum PluginHostSymbols {
                 guard sliceHasCodeSignature(base: base,
                                             sliceSize: sliceSize) else {
                     throw fail(
-                        "该插件为多架构包且未预留签名空间，一键导入暂不支持，未移入。可前往 Release 手动下载后在模块页导入。",
-                        "This plugin is a multi-architecture binary without reserved signature space; one-tap import does not support it yet and nothing was installed. Download it from the Release page and import it in Modules instead.")
+                        "该插件为多架构包且缺少签名空间，暂不支持安装，未移入。请等待作者更新。",
+                        "This plugin is a multi-architecture binary without reserved signature space; installation is not supported yet and nothing was installed. Please wait for the author to update it.")
                 }
             }
             return false
@@ -489,6 +498,7 @@ enum PluginHostSymbols {
         }
         var offset = 32
         var linkedit: Int?
+        var textVmsize: UInt64 = 0
         var firstSectionOffset = Int.max
         for _ in 0..<ncmds {
             let size = Int(u32(offset + 4))
@@ -499,10 +509,15 @@ enum PluginHostSymbols {
             let cmd = u32(offset)
             if cmd == 0x1d { return false }  // LC_CODE_SIGNATURE exists
             if cmd == 0x19 {  // LC_SEGMENT_64
+                guard size >= 72 else {
+                    throw fail("下载文件结构异常，未移入。",
+                               "Downloaded file is malformed; nothing was installed.")
+                }
                 let name = String(
                     bytes: data[(offset + 8)..<(offset + 24)]
                         .prefix { $0 != 0 }, encoding: .utf8)
                 if name == "__LINKEDIT" { linkedit = offset }
+                if name == "__TEXT" { textVmsize = u64(offset + 32) }
                 let nsects = Int(u32(offset + 64))
                 for j in 0..<nsects {
                     let section = offset + 72 + j * 80
@@ -524,8 +539,8 @@ enum PluginHostSymbols {
               data[cmdsEnd..<(cmdsEnd + 16)].allSatisfy({ $0 == 0 })
         else {
             throw fail(
-                "该插件未预留签名空间且无法自动补齐，一键导入中止，未移入。可前往 Release 手动下载后在模块页导入。",
-                "This plugin has no reserved signature space and it could not be added automatically; one-tap import aborted and nothing was installed. Download it from the Release page and import it in Modules instead.")
+                "该插件缺少签名空间且无法自动补齐，暂不支持安装，未移入。请等待作者更新。",
+                "This plugin has no reserved signature space and it could not be added automatically; installation is not supported yet and nothing was installed. Please wait for the author to update it.")
         }
         let reserve = 64 * 1024
         let dataoff = (data.count + 15) & ~15
@@ -538,11 +553,78 @@ enum PluginHostSymbols {
         put32(UInt32(sizeofcmds + 16), at: 20)
         // Extend __LINKEDIT to cover the reserved space.
         let fileoff = u64(linkedit + 40)
+        guard fileoff <= UInt64(dataoff) else {
+            throw fail("下载文件结构异常，未移入。",
+                       "Downloaded file is malformed; nothing was installed.")
+        }
         let newFilesize = UInt64(dataoff + reserve) - fileoff
         put64(newFilesize, at: linkedit + 48)
         put64((newFilesize + 0x3fff) & ~UInt64(0x3fff),
               at: linkedit + 32)
         data.append(Data(count: dataoff + reserve - data.count))
+
+        // A zero-filled reserved area is NOT enough: build 97
+        // device-failed with errSecCSSignatureInvalid (-67045,
+        // "invalid or unsupported format for signature")
+        // because the signer parses the existing signature
+        // blob. Normal -Wl,-adhoc_codesign assets carry a
+        // valid adhoc superblob there (verified on LC-SanHeYi
+        // v3.6: CSMAGIC_EMBEDDED_SIGNATURE + CodeDirectory
+        // v0x20400, SHA-256 page hashes, flags CS_ADHOC).
+        // Write the same placeholder so the signer can parse
+        // and replace it with the certificate signature.
+        let ident = Array(file.deletingPathExtension()
+            .lastPathComponent.utf8) + [0]
+        let pageSize = 4096
+        let nCode = (dataoff + pageSize - 1) / pageSize
+        let nSpecial = 2
+        let identOffset = 88  // CodeDirectory v0x20400 header
+        let hashOffset = identOffset + ident.count + nSpecial * 32
+        let cdLength = hashOffset + nCode * 32
+        let sbLength = 12 + 8 + cdLength
+        guard sbLength <= reserve else {
+            throw fail(
+                "该插件缺少签名空间且无法自动补齐，暂不支持安装，未移入。请等待作者更新。",
+                "This plugin has no reserved signature space and it could not be added automatically; installation is not supported yet and nothing was installed. Please wait for the author to update it.")
+        }
+        func putBE32(_ value: UInt32, at offset: Int) {
+            put32(value.byteSwapped, at: offset)
+        }
+        // Superblob header + one index entry (type 0 = CodeDirectory).
+        putBE32(0xfade0cc0, at: dataoff)
+        putBE32(UInt32(sbLength), at: dataoff + 4)
+        putBE32(1, at: dataoff + 8)
+        putBE32(0, at: dataoff + 12)
+        putBE32(20, at: dataoff + 16)
+        let cd = dataoff + 20
+        putBE32(0xfade0c02, at: cd)
+        putBE32(UInt32(cdLength), at: cd + 4)
+        putBE32(0x20400, at: cd + 8)       // version
+        putBE32(0x2, at: cd + 12)          // flags: CS_ADHOC
+        putBE32(UInt32(hashOffset), at: cd + 16)
+        putBE32(UInt32(identOffset), at: cd + 20)
+        putBE32(UInt32(nSpecial), at: cd + 24)
+        putBE32(UInt32(nCode), at: cd + 28)
+        putBE32(UInt32(dataoff), at: cd + 32)  // codeLimit
+        data[cd + 36] = 32                 // hashSize (SHA-256)
+        data[cd + 37] = 2                  // hashType: SHA-256
+        data[cd + 38] = 0                  // platform
+        data[cd + 39] = 12                 // pageSize log2
+        putBE32(UInt32(truncatingIfNeeded: textVmsize), at: cd + 76)
+        data.replaceSubrange(
+            (cd + identOffset)..<(cd + identOffset + ident.count),
+            with: ident)
+        // Special slots stay zero (absent); code slot hashes
+        // cover every page up to codeLimit.
+        for i in 0..<nCode {
+            let start = i * pageSize
+            let end = min(start + pageSize, dataoff)
+            let digest = SHA256.hash(data: data[start..<end])
+            data.replaceSubrange(
+                (cd + hashOffset + i * 32)..<(cd + hashOffset + (i + 1) * 32),
+                with: Array(digest))
+        }
+        PluginImportLog.step("placeholder adhoc signature written")
 
         // Structural self-check of what we just injected:
         // signature segment ends exactly at EOF and __LINKEDIT
@@ -556,7 +638,11 @@ enum PluginHostSymbols {
         guard sigLen > 0, sigOff + sigLen == data.count,
               linkFileoff <= UInt64(sigOff),
               linkFileoff + linkFilesize >= UInt64(sigOff + sigLen),
-              linkVmsize >= linkFilesize
+              linkVmsize >= linkFilesize,
+              // Placeholder superblob present and within datasize.
+              u32(sigOff).byteSwapped == 0xfade0cc0,
+              Int(u32(sigOff + 4).byteSwapped) <= sigLen,
+              u32(sigOff + 20).byteSwapped == 0xfade0c02
         else {
             throw fail(
                 "签名空间补齐后结构自检未通过，一键导入中止，未移入。",
