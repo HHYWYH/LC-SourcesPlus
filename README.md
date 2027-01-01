@@ -62,6 +62,8 @@
 - 只在主 LiveContainer 里注册标签页。
 - 静默安装为实验功能：LiveContainer 会先删除旧版本再移入新包签名，签名失败时旧版本无法回滚，仅建议配合可信源使用。
 
+> ⭐ 如果这个插件对你有帮助，欢迎点个 Star，这是我持续更新和优化的动力。
+
 ## Star History
 
 [![Star History Chart](https://api.star-history.com/svg?repos=HHYWYH/LC-SourcesPlus&type=Date&theme=dark)](https://star-history.com/#HHYWYH/LC-SourcesPlus&Date)

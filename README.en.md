@@ -61,3 +61,5 @@
 
 - Registers its tab only in the primary LiveContainer.
 - Silent Install is experimental: LiveContainer deletes the old version before moving and signing the new package, so a signing failure cannot roll back. Use only with trusted sources.
+
+> ⭐ If this plugin helps you, a Star would be much appreciated — it's what keeps me updating and improving it.
