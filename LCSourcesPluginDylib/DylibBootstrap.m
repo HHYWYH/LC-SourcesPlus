@@ -10,6 +10,13 @@
 #import <UIKit/UIKit.h>
 #include <dlfcn.h>
 
+// Version markers (LC-Dylib-Catalog convention): used C strings so
+// the literals survive dead-strip/optimization and stay scannable.
+__attribute__((used, section("__TEXT,__cstring")))
+static const char kLCSourcesPlusVersionMarker[] = "LCPluginVersion=2.1.0";
+__attribute__((used, section("__TEXT,__cstring")))
+static const char kLCSourcesPlusBuildMarker[] = "LCPluginBuild=1";
+
 extern UIViewController *LCSourcesPlusAddOnTabViewController(void);
 extern void LCSourcesPlusStart(void);
 
