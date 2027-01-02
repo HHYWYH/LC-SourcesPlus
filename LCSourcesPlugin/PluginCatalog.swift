@@ -239,9 +239,13 @@ final class PluginCatalogStore: ObservableObject {
     /// Names of conflicting plugins that are currently installed
     /// (approved UUID match or same-name file present).
     func installedConflicts(of plugin: CatalogPlugin) -> [String] {
-        plugin.conflicts.compactMap { id in
-            guard let other = plugins.first(where: { $0.id == id }),
-                  let state = installStates[id],
+        // Bidirectional: either side declaring the conflict counts.
+        plugins.filter { other in
+            other.id != plugin.id
+                && (plugin.conflicts.contains(other.id)
+                    || other.conflicts.contains(plugin.id))
+        }.compactMap { other in
+            guard let state = installStates[other.id],
                   state != .notInstalled,
                   !isDisabled(state)
             else { return nil }
@@ -292,6 +296,11 @@ final class PluginCatalogStore: ObservableObject {
     @discardableResult
     func setEnabled(_ enabled: Bool,
                     for plugin: CatalogPlugin) -> Bool {
+        // Enabling must not load alongside a conflicting plugin
+        // that was imported while this one was disabled.
+        if enabled, !installedConflicts(of: plugin).isEmpty {
+            return false
+        }
         guard let active = PluginPaths.installURL(for: plugin),
               let parked = PluginPaths.disabledURL(for: plugin),
               let dir = enabled ? PluginPaths.addOns
@@ -317,9 +326,7 @@ final class PluginCatalogStore: ObservableObject {
     }
 
     func hasBackup(_ plugin: CatalogPlugin) -> Bool {
-        guard let backup = PluginPaths.backupURL(for: plugin)
-        else { return false }
-        return FileManager.default.fileExists(atPath: backup.path)
+        PluginPaths.existingBackupURL(for: plugin) != nil
     }
 
     /// Restore the previous version from PluginBackups. The
@@ -329,21 +336,30 @@ final class PluginCatalogStore: ObservableObject {
     /// dropped: it described the replaced version.
     @discardableResult
     func restoreBackup(_ plugin: CatalogPlugin) -> Bool {
-        guard let backup = PluginPaths.backupURL(for: plugin),
-              let destination = PluginPaths.installURL(for: plugin),
-              let addOns = PluginPaths.addOns,
-              FileManager.default.fileExists(atPath: backup.path)
+        guard let backup = PluginPaths.existingBackupURL(for: plugin),
+              let destination = PluginPaths.installURL(for: plugin)
         else { return false }
-        let current = [destination,
-                       PluginPaths.disabledURL(for: plugin)]
+        let parked = PluginPaths.disabledURL(for: plugin)
+        let current = [destination, parked]
             .compactMap { $0 }
             .first {
                 FileManager.default.fileExists(atPath: $0.path)
             }
+        // Restoring with nothing installed loads the backup, so
+        // it needs the same conflict check as enabling.
+        if current == nil,
+           !installedConflicts(of: plugin).isEmpty {
+            return false
+        }
+        // A disabled plugin's backup goes back to the parked
+        // slot; restoring must not silently re-enable it.
+        let target = (current != nil && current == parked)
+            ? parked! : destination
         var moved: [(from: URL, to: URL)] = []
         do {
             try FileManager.default.createDirectory(
-                at: addOns, withIntermediateDirectories: true)
+                at: target.deletingLastPathComponent(),
+                withIntermediateDirectories: true)
             if let current {
                 let swap = backup.deletingLastPathComponent()
                     .appendingPathComponent(
@@ -352,15 +368,15 @@ final class PluginCatalogStore: ObservableObject {
                                                  to: swap)
                 moved.append((current, swap))
                 try FileManager.default.moveItem(at: backup,
-                                                 to: destination)
-                moved.append((backup, destination))
+                                                 to: target)
+                moved.append((backup, target))
                 try FileManager.default.moveItem(at: swap,
                                                  to: backup)
                 moved.append((swap, backup))
             } else {
                 try FileManager.default.moveItem(at: backup,
-                                                 to: destination)
-                moved.append((backup, destination))
+                                                 to: target)
+                moved.append((backup, target))
             }
         } catch {
             PluginFileRollback.restore(moved)
