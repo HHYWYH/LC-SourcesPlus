@@ -351,6 +351,9 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     }
     /// Set by AppState from persisted user preferences.
     var isFavorite = false
+    /// Distinct enabled sources listing this bundle ID (set by
+    /// list merging; 1 = only this source).
+    var sourceCount = 1
     /// True when the user ignored the currently offered update version.
     var updateIgnored = false
 
@@ -599,6 +602,7 @@ struct AppEntry: Identifiable, Sendable, Equatable {
             && lhs.downloadURL == rhs.downloadURL
             && lhs.categoryName == rhs.categoryName
             && lhs.sourceName == rhs.sourceName
+            && lhs.sourceCount == rhs.sourceCount
             && lhs.rawUpdateInfo == rhs.rawUpdateInfo
             && lhs.showsNewBadge == rhs.showsNewBadge
             && lhs.metaText == rhs.metaText

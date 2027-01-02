@@ -199,6 +199,11 @@ struct AppCard: View, Equatable {
                 Text(entry.metaText)
                     .foregroundStyle(.secondary)
             }
+            if entry.sourceCount > 1 {
+                Text("· " + L10n.t("\(entry.sourceCount) 个源",
+                                   "\(entry.sourceCount) sources"))
+                    .foregroundStyle(.secondary)
+            }
         }
         .font(.caption)
         .lineLimit(1)
