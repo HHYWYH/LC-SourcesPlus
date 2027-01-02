@@ -330,11 +330,16 @@ final class AppState: ObservableObject {
         if !AppDefaults.store.bool(
             forKey: LiveContainerDiscovery.defaultSourcesSeededKey) {
             var managed = LiveContainerDiscovery.managedSourceURLs
+            var disabled = LiveContainerDiscovery.disabledSourceURLs
             for url in LiveContainerDiscovery.defaultSourceURLs
             where !SourceURLNormalizer.contains(managed, url) {
                 managed.append(url)
+                if url != LiveContainerDiscovery.defaultEnabledSourceURL {
+                    disabled.insert(url.absoluteString)
+                }
             }
             LiveContainerDiscovery.managedSourceURLs = managed
+            LiveContainerDiscovery.disabledSourceURLs = disabled
             AppDefaults.store.set(
                 true,
                 forKey: LiveContainerDiscovery.defaultSourcesSeededKey)
@@ -624,15 +629,21 @@ final class AppState: ObservableObject {
     /// Re-add any missing default sources. Returns count added.
     func restoreDefaultSources() async -> Int {
         var managed = LiveContainerDiscovery.managedSourceURLs
+        var disabled = LiveContainerDiscovery.disabledSourceURLs
         var added = 0
         for url in LiveContainerDiscovery.defaultSourceURLs
         where !SourceURLNormalizer.contains(managed, url) {
             HistoryStore.shared.noteSourceExplicitlyAdded(url)
             managed.append(url)
+            if url != LiveContainerDiscovery.defaultEnabledSourceURL {
+                disabled.insert(url.absoluteString)
+            }
             added += 1
         }
         if added > 0 {
             LiveContainerDiscovery.managedSourceURLs = managed
+            LiveContainerDiscovery.disabledSourceURLs = disabled
+            disabledSourceURLs = disabled
             await load()
         }
         return added
