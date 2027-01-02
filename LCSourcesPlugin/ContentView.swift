@@ -98,7 +98,8 @@ struct ContentView: View {
             filtered = base.filter { $0.categoryName == selectedCategory }
         }
         derived.filtered = EntrySorting.sorted(filtered, order: state.sortOrder,
-                                              stars: repoStars.stars)
+                                              stars: repoStars.stars,
+                                              sidecar: repoStars.sidecarStars)
         // Installed apps not matched to any source entry (respecting
         // learned aliases) still show in the Installed category,
         // even with no sources at all.
@@ -385,7 +386,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (3)")
+            Text("v2.1.1 (4)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -461,7 +462,7 @@ struct ContentView: View {
                     Button {
                         state.setSortOrder(order)
                         if order == .stars {
-                            for entry in state.entries where entry.app.stars == nil {
+                            for entry in state.entries where entry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) == nil {
                                 repoStars.request(entry.githubRepo)
                             }
                         }
@@ -655,7 +656,8 @@ struct ContentView: View {
                     ForEach(derived.filtered) { entry in
                         AppCard(entry: entry,
                                 stars: entry.resolvedStars(
-                                    cached: repoStars.stars),
+                                    cached: repoStars.stars,
+                                    sidecar: repoStars.sidecarStars),
                                 showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),

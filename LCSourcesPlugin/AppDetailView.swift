@@ -36,7 +36,7 @@ struct AppDetailView: View {
                 VStack(alignment: .leading, spacing: 20) {
                     header
                         .onAppear {
-                            if currentEntry.app.stars == nil {
+                            if currentEntry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) == nil {
                                 repoStars.request(currentEntry.githubRepo)
                             }
                         }
@@ -200,7 +200,7 @@ struct AppDetailView: View {
         if let date = currentEntry.formattedDate {
             chips.append((text: L10n.t("更新于 \(date)", "Updated \(date)"), isAccent: false))
         }
-        if let count = currentEntry.resolvedStars(cached: repoStars.stars) {
+        if let count = currentEntry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) {
             chips.append((text: "★ " + RepoStars.format(count), isAccent: false))
         }
         return chips

@@ -390,9 +390,11 @@ struct AppEntry: Identifiable, Sendable, Equatable {
         return "\(parts[0])/\(repo)"
     }
 
-    /// Star count with source JSON first, then the fetched cache.
-    func resolvedStars(cached: [String: Int]) -> Int? {
-        app.stars ?? githubRepo.flatMap { cached[$0] }
+    /// Star count: source JSON > sidecar > fetched cache.
+    func resolvedStars(cached: [String: Int],
+                       sidecar: [String: Int] = [:]) -> Int? {
+        app.stars ?? sidecar[app.bundleIdentifier.lowercased()]
+            ?? githubRepo.flatMap { cached[$0] }
     }
     var introduction: String?
     /// Latest version's release notes, shown in their own detail
@@ -679,15 +681,18 @@ enum EntrySorting {
     /// order applies. Ignored updates do not pin (updateInfo is
     /// nil for them).
     static func sorted(_ entries: [AppEntry], order: EntrySortOrder,
-                       stars: [String: Int] = [:]) -> [AppEntry] {
-        let byOrder = sortedByOrder(entries, order: order, stars: stars)
+                       stars: [String: Int] = [:],
+                       sidecar: [String: Int] = [:]) -> [AppEntry] {
+        let byOrder = sortedByOrder(entries, order: order, stars: stars,
+                                    sidecar: sidecar)
         return byOrder.filter { $0.updateInfo != nil }
             + byOrder.filter { $0.updateInfo == nil }
     }
 
     private static func sortedByOrder(_ entries: [AppEntry],
                                       order: EntrySortOrder,
-                                      stars: [String: Int]) -> [AppEntry] {
+                                      stars: [String: Int],
+                                      sidecar: [String: Int]) -> [AppEntry] {
         switch order {
         case .recentlyUpdated:
             // Release date descending; undated entries last.
@@ -717,8 +722,8 @@ enum EntrySorting {
             // count (non-GitHub download or not fetched yet)
             // go last.
             return entries.sorted { a, b in
-                let starsA = a.resolvedStars(cached: stars)
-                let starsB = b.resolvedStars(cached: stars)
+                let starsA = a.resolvedStars(cached: stars, sidecar: sidecar)
+                let starsB = b.resolvedStars(cached: stars, sidecar: sidecar)
                 if starsA != starsB {
                     guard let starsA else { return false }
                     guard let starsB else { return true }

@@ -5,12 +5,20 @@ import UIKit
 final class RepoStars: ObservableObject {
     static let shared = RepoStars()
     @Published private(set) var stars: [String: Int] = [:]
+    /// Sidecar stars by lowercased bundle ID, generated daily in
+    /// LC-Dylib-Catalog from AltGallery (upstream declined to add
+    /// stars fields; see bebound/AltGallery#104). Priority:
+    /// source JSON > sidecar > cache > live fetch.
+    @Published private(set) var sidecarStars: [String: Int] = [:]
     private var fetchedAt: [String: Date] = [:]
     private var inFlight: Set<String> = []
     private var queue: [String] = []
     private var rateLimited = false
     private static let cacheKey = "RepoStarsCache"
     private static let ttl: TimeInterval = 7 * 24 * 3600
+    private static let sidecarKey = "RepoStarsSidecar"
+    private static let sidecarAtKey = "RepoStarsSidecarAt"
+    private static let sidecarURL = URL(string: "https://raw.githubusercontent.com/HHYWYH/LC-Dylib-Catalog/main/stars.json")!
 
     init() {
         if let cache = AppDefaults.store.dictionary(
@@ -22,6 +30,35 @@ final class RepoStars: ObservableObject {
                 }
             }
         }
+        if let sidecar = AppDefaults.store.dictionary(
+                forKey: Self.sidecarKey) as? [String: Int] {
+            sidecarStars = sidecar
+        }
+        let at = AppDefaults.store.double(forKey: Self.sidecarAtKey)
+        if Date().timeIntervalSince1970 - at > 24 * 3600 {
+            Task { await fetchSidecar() }
+        }
+    }
+
+    private func fetchSidecar() async {
+        guard let (data, response) = try? await URLSession.shared
+                .data(from: Self.sidecarURL),
+              (response as? HTTPURLResponse)?.statusCode == 200,
+              let object = try? JSONSerialization.jsonObject(
+                  with: data) as? [String: Any],
+              let apps = object["apps"] as? [String: [String: Any]]
+        else { return }
+        var parsed: [String: Int] = [:]
+        for (bundleID, entry) in apps {
+            if let count = entry["stars"] as? Int, count >= 0 {
+                parsed[bundleID.lowercased()] = count
+            }
+        }
+        guard !parsed.isEmpty else { return }
+        sidecarStars = parsed
+        AppDefaults.store.set(parsed, forKey: Self.sidecarKey)
+        AppDefaults.store.set(Date().timeIntervalSince1970,
+                              forKey: Self.sidecarAtKey)
     }
 
     /// "owner/repo" from a GitHub URL (release asset, repo page);
