@@ -360,8 +360,16 @@ final class AppState: ObservableObject {
                 true,
                 forKey: LiveContainerDiscovery.defaultSourcesSeededKey)
         }
+        // Clean up duplicate managed entries (same normalized URL)
+        // left by earlier restore/seed overlap.
+        let dedupedManaged = Self.deduped(
+            LiveContainerDiscovery.managedSourceURLs)
+        if dedupedManaged.count
+            != LiveContainerDiscovery.managedSourceURLs.count {
+            LiveContainerDiscovery.managedSourceURLs = dedupedManaged
+        }
         disabledSourceURLs = LiveContainerDiscovery.disabledSourceURLs
-        let urls = LiveContainerDiscovery.managedSourceURLs
+        let urls = dedupedManaged
             .filter { !disabledSourceURLs.contains($0.absoluteString) }
         sourceURLs = urls
         AppDefaults.store.set(urls.map(\.absoluteString),
@@ -597,14 +605,31 @@ final class AppState: ObservableObject {
 
     // MARK: Managed sources
 
-    /// Add a source to the managed list.
+    static func deduped(_ urls: [URL]) -> [URL] {
+        var seen = Set<String>()
+        return urls.filter {
+            seen.insert(SourceURLNormalizer.normalized($0)).inserted
+        }
+    }
+
+    /// Add a source to the managed list and enable it. Restoring
+    /// history sources must re-enable defaults that were seeded
+    /// disabled, not leave them off or duplicate them.
     func addManualSource(_ url: URL, reload: Bool = true) async {
         HistoryStore.shared.noteSourceExplicitlyAdded(url)
-        var managed = LiveContainerDiscovery.managedSourceURLs
+        var managed = Self.deduped(
+            LiveContainerDiscovery.managedSourceURLs)
         if !SourceURLNormalizer.contains(managed, url) {
             managed.append(url)
-            LiveContainerDiscovery.managedSourceURLs = managed
         }
+        LiveContainerDiscovery.managedSourceURLs = managed
+        var disabled = LiveContainerDiscovery.disabledSourceURLs
+        let key = SourceURLNormalizer.normalized(url)
+        disabled = disabled.filter {
+            SourceURLNormalizer.normalized($0) != key
+        }
+        LiveContainerDiscovery.disabledSourceURLs = disabled
+        disabledSourceURLs = disabled
         if reload { await load() }
     }
 
@@ -616,10 +641,17 @@ final class AppState: ObservableObject {
     }
 
     func removeManagedSource(_ url: URL) async {
+        let key = SourceURLNormalizer.normalized(url)
         LiveContainerDiscovery.managedSourceURLs =
             LiveContainerDiscovery.managedSourceURLs.filter {
-                SourceURLNormalizer.normalized($0) != SourceURLNormalizer.normalized(url)
+                SourceURLNormalizer.normalized($0) != key
             }
+        var disabled = LiveContainerDiscovery.disabledSourceURLs
+        disabled = disabled.filter {
+            SourceURLNormalizer.normalized($0) != key
+        }
+        LiveContainerDiscovery.disabledSourceURLs = disabled
+        disabledSourceURLs = disabled
         await load()
     }
 
@@ -629,7 +661,7 @@ final class AppState: ObservableObject {
     /// list, deduped by normalized URL. Returns how many were added.
     func importNativeSources() async -> Int {
         let native = LiveContainerDiscovery.hostSourceURLs() ?? []
-        var managed = LiveContainerDiscovery.managedSourceURLs
+        var managed = Self.deduped(LiveContainerDiscovery.managedSourceURLs)
         var added = 0
         for url in native where !SourceURLNormalizer.contains(managed, url) {
             HistoryStore.shared.noteSourceExplicitlyAdded(url)
@@ -645,7 +677,7 @@ final class AppState: ObservableObject {
 
     /// Re-add any missing default sources. Returns count added.
     func restoreDefaultSources() async -> Int {
-        var managed = LiveContainerDiscovery.managedSourceURLs
+        var managed = Self.deduped(LiveContainerDiscovery.managedSourceURLs)
         var disabled = LiveContainerDiscovery.disabledSourceURLs
         var added = 0
         for url in LiveContainerDiscovery.defaultSourceURLs
@@ -666,8 +698,11 @@ final class AppState: ObservableObject {
 
     func setSourceEnabled(_ url: URL, enabled: Bool) async {
         var disabled = LiveContainerDiscovery.disabledSourceURLs
-        if enabled { disabled.remove(url.absoluteString) }
-        else { disabled.insert(url.absoluteString) }
+        let key = SourceURLNormalizer.normalized(url)
+        disabled = disabled.filter {
+            SourceURLNormalizer.normalized($0) != key
+        }
+        if !enabled { disabled.insert(url.absoluteString) }
         LiveContainerDiscovery.disabledSourceURLs = disabled
         disabledSourceURLs = disabled
         await load()
