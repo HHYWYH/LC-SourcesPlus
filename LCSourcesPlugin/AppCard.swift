@@ -213,7 +213,8 @@ struct AppCard: View, Equatable {
     /// Known different source: first tap arms confirmation on
     /// the button itself, second tap within 3s overwrites.
     private var needsConfirm: Bool {
-        entry.isInstalled && entry.originMatch == .other
+        AppDefaults.store.bool(forKey: "SilentInstallEnabled")
+            && entry.isInstalled && entry.originMatch == .other
             && entry.updateInfo != nil && downloadPhase == nil
     }
 
