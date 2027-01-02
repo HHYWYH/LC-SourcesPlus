@@ -270,7 +270,7 @@ struct ContentView: View {
             // Always visible: with zero sources the Installed tab
             // is the only way to reach local app cards.
             categoryChips(derived)
-            if !state.aggregateEntries.isEmpty {
+            if !state.visibleAggregateHints.isEmpty {
                 aggregateHints
             }
             content(derived)
@@ -295,31 +295,38 @@ struct ContentView: View {
         }
     }
 
-    /// Aggregate-source hints: tap opens detail for manual
-    /// install; install button path is not offered here and
-    /// silent install cannot arm for these entries.
+    /// Aggregate-source hints: hint only, not in badge, never
+    /// silently installed; tapping opens detail where manual
+    /// install stays available. Collapsed + height-capped so
+    /// many hints cannot squeeze the main list.
     private var aggregateHints: some View {
-        VStack(alignment: .leading, spacing: 6) {
-            Text(L10n.t("聚合源提示（不计角标）",
-                        "Aggregate hints (not in badge)"))
-                .font(.caption).foregroundStyle(.secondary)
-            ForEach(state.aggregateEntries) { entry in
-                Button {
-                    selectedEntry = entry
-                } label: {
-                    HStack {
-                        Text(entry.app.name).lineLimit(1)
-                        Spacer()
-                        if let update = entry.updateInfo {
-                            Text(L10n.t("可更新 \(update.installedVersion) → \(update.latestVersion)",
-                                        "Update \(update.installedVersion) → \(update.latestVersion)"))
-                                .font(.caption).foregroundStyle(.orange)
+        let hints = state.visibleAggregateHints
+        return DisclosureGroup(
+            L10n.t("聚合源提示（\(hints.count)，不计角标）",
+                   "Aggregate hints (\(hints.count), not in badge)")) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(hints) { entry in
+                        Button {
+                            selectedEntry = entry
+                        } label: {
+                            HStack {
+                                Text(entry.app.name).lineLimit(1)
+                                Spacer()
+                                if let update = entry.updateInfo {
+                                    Text(L10n.t("可更新 \(update.installedVersion) → \(update.latestVersion)",
+                                                "Update \(update.installedVersion) → \(update.latestVersion)"))
+                                        .font(.caption).foregroundStyle(.orange)
+                                }
+                            }
                         }
+                        .buttonStyle(.plain)
                     }
                 }
-                .buttonStyle(.plain)
             }
+            .frame(maxHeight: 180)
         }
+        .font(.caption)
         .padding(.horizontal)
         .padding(.bottom, 6)
     }
@@ -378,7 +385,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1")
+            Text("v2.1.1 (1)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
