@@ -465,8 +465,8 @@ struct PluginDetailView: View {
         .overlay(alignment: .bottom) { Divider() }
     }
 
-    /// Buttons follow AppDetailView's install row: a wide
-    /// primary button plus a narrower secondary button.
+    /// Two equal-width rows: primary + uninstall, then
+    /// disable/enable + restore (full width when alone).
     @ViewBuilder
     private var actionSection: some View {
         VStack(alignment: .leading, spacing: 8) {
@@ -483,8 +483,9 @@ struct PluginDetailView: View {
                                 .font(.subheadline)
                                 .fontWeight(.semibold)
                                 .foregroundStyle(.red)
-                                .padding(.horizontal, 18)
-                                .padding(.vertical, 13)
+                                .lineLimit(1)
+                                .frame(maxWidth: .infinity, minHeight: 26)
+                                .padding(.vertical, 10)
                                 .background(Color.secondary.opacity(0.12),
                                             in: RoundedRectangle(
                                                 cornerRadius: 14))
