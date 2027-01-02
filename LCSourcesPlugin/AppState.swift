@@ -63,7 +63,34 @@ final class AppState: ObservableObject {
     /// property): hints that just disappeared were installed or
     /// ignored, so clear their downloaded-file ready state --
     /// the entries-based cleanup never sees aggregate entries.
+    /// Re-stamp aggregate entries with the current installed
+    /// list and ignored flags, so the detail page (which reads
+    /// `aggregateEntries`) reflects an install/ignore made from
+    /// it instead of falling back to the stale opening snapshot.
+    private func restampAggregate() {
+        guard !aggregateEntries.isEmpty else { return }
+        let stamped = aggregateEntries.map { entry -> AppEntry in
+            var entry = entry
+            let id = BundleID.normalized(entry.app.bundleIdentifier)
+            entry.installed = installedApps.first {
+                BundleID.normalized($0.bundleIdentifier) == id
+            } // didSet recomputes raw update info
+            if let latest = entry.latestVersion {
+                entry.updateIgnored = IgnoredVersions.isIgnored(
+                    ignoredVersions,
+                    bundleIdentifier: entry.app.bundleIdentifier,
+                    version: latest.version,
+                    buildVersion: latest.buildVersion)
+            } else {
+                entry.updateIgnored = false
+            }
+            return entry
+        }
+        if stamped != aggregateEntries { aggregateEntries = stamped }
+    }
+
     func reconcileAggregateHints() {
+        restampAggregate()
         let now = Set(visibleAggregateHints.map {
             BundleID.normalized($0.app.bundleIdentifier)
         })
@@ -180,6 +207,7 @@ final class AppState: ObservableObject {
             return entry
         }
         assignEntries(stamped) // no-ops when identical
+        reconcileAggregateHints()
     }
 
     var updates: [AppEntry] { entries.filter { $0.updateInfo != nil } }

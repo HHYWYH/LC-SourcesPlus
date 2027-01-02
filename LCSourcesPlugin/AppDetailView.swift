@@ -12,7 +12,7 @@ struct AppDetailView: View {
     /// sheet updates when the post-install auto-refresh re-matches.
     private var currentEntry: AppEntry {
         state.entries.first { $0.id == entry.id }
-            ?? state.visibleAggregateHints.first { $0.id == entry.id }
+            ?? state.aggregateEntries.first { $0.id == entry.id }
             ?? entry
     }
 
