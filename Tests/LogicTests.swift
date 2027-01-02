@@ -74,6 +74,7 @@ final class LogicTests: XCTestCase {
             try String(contentsOf: orig, encoding: .utf8), "old")
     }
 
+    @MainActor
     func testDisabledStateAndDataPathGuard() {
         XCTAssertEqual(PluginInstallState.disabled(label: "1.2")
             .label.contains("1.2"), true)

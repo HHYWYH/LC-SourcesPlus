@@ -24,10 +24,8 @@ enum LiveContainerDiscovery {
         "https://alt.getutm.app",
         "https://provenance-emu.com/apps.json",
     ].compactMap(URL.init(string:))
-    /// Only this default starts enabled; the rest are added
-    /// disabled so a fresh install is not flooded.
-    static let defaultEnabledSourceURL = URL(
-        string: "https://raw.githubusercontent.com/bebound/AltGallery/master/all-apps.json")!
+    /// All defaults start disabled; the user enables the
+    /// ones they want in Manage Sources.
     static let appGroupIDs = ["group.com.kdt.livecontainer",
                               "group.com.SideStore.SideStore"]
 

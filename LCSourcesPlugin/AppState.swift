@@ -334,9 +334,7 @@ final class AppState: ObservableObject {
             for url in LiveContainerDiscovery.defaultSourceURLs
             where !SourceURLNormalizer.contains(managed, url) {
                 managed.append(url)
-                if url != LiveContainerDiscovery.defaultEnabledSourceURL {
-                    disabled.insert(url.absoluteString)
-                }
+                disabled.insert(url.absoluteString)
             }
             LiveContainerDiscovery.managedSourceURLs = managed
             LiveContainerDiscovery.disabledSourceURLs = disabled
@@ -635,9 +633,7 @@ final class AppState: ObservableObject {
         where !SourceURLNormalizer.contains(managed, url) {
             HistoryStore.shared.noteSourceExplicitlyAdded(url)
             managed.append(url)
-            if url != LiveContainerDiscovery.defaultEnabledSourceURL {
-                disabled.insert(url.absoluteString)
-            }
+            disabled.insert(url.absoluteString)
             added += 1
         }
         if added > 0 {

@@ -346,7 +346,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.0 (10)")
+            Text("v2.1.0 (11)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -598,7 +598,7 @@ struct ContentView: View {
             emptyState(
                 icon: "tray",
                 title: L10n.t("没有找到源", "No Sources Found"),
-                message: L10n.t("还没有添加源。点右上角菜单「管理源」添加源 URL。", "No sources yet. Use Manage Sources in the top-right menu to add a source URL."))
+                message: L10n.t("还没有启用源。在「管理源」里添加源 URL，或启用内置 IPA 源。", "No sources yet. Add a source URL in Manage Sources, or enable a built-in IPA source."))
         } else if derived.filtered.isEmpty && derived.localInstalled.isEmpty && selectedCategory != nil {
             Color.clear
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
