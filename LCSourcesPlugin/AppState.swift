@@ -100,6 +100,9 @@ final class AppState: ObservableObject {
     /// update list refreshes itself once LiveContainer finishes.
     private(set) var pendingInstall: PendingInstall?
     private var pendingPollTask: Task<Void, Never>?
+    /// Download URLs whose source switch the user confirmed on
+    /// the card button (second tap); consumed by SilentInstall.
+    var approvedSwitches: Set<URL> = []
 
     // MARK: User preferences (persisted)
 
@@ -901,9 +904,10 @@ final class AppState: ObservableObject {
                 await self.refreshInstalledOnly()
                 if self.pendingInstall == nil { return }
             }
-            // ~60s without completion: stop polling. Returning to the
-            // foreground still re-scans installed apps unconditionally.
-            self?.pendingInstall = nil
+            // ~60s without completion: stop polling, but keep the
+            // pending record (15 min, see clearPendingInstallIfSatisfied)
+            // so a slow install still records its origin when the
+            // user returns; foreground re-scans unconditionally.
             self?.pendingPollTask = nil
         }
     }
@@ -929,6 +933,10 @@ final class AppState: ObservableObject {
 
     private func clearPendingInstallIfSatisfied() {
         guard let pendingInstall else { return }
+        if Date().timeIntervalSince(pendingInstall.launchedAt) > 15 * 60 {
+            self.pendingInstall = nil
+            return
+        }
         let installed = stamps(for: pendingInstall.bundleIdentifier)
             .first(where: {
                 !pendingInstall.baseline.contains($0.key)
