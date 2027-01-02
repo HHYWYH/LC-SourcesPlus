@@ -253,6 +253,24 @@ enum GitHubBinding {
         AppDefaults.store.set(all, forKey: key)
     }
 
+    /// Tags like `nightly`/`latest` sort after digits, and a
+    /// hash-only installed version compares as text too; only
+    /// compare when both sides look like version numbers.
+    static func looksNumeric(_ version: String) -> Bool {
+        VersionComparator.comparable(version)
+            .range(of: "^[vV]?[0-9]",
+                   options: .regularExpression) != nil
+    }
+
+    static func hasNewerRelease(tag: String,
+                                installedVersion: String) -> Bool {
+        guard looksNumeric(tag), looksNumeric(installedVersion)
+        else { return false }
+        return VersionComparator.isNewer(
+            VersionComparator.comparable(tag),
+            than: VersionComparator.comparable(installedVersion))
+    }
+
     struct LatestRelease: Sendable {
         var tag: String
         var url: URL?

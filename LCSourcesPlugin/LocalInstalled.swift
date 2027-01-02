@@ -165,9 +165,9 @@ struct LocalInstalledDetailView: View {
                     row(L10n.t("最新 Release", "Latest Release"),
                         release.tag)
                     if let version = app.version,
-                       VersionComparator.isNewer(
-                           VersionComparator.comparable(release.tag),
-                           than: VersionComparator.comparable(version)) {
+                       GitHubBinding.hasNewerRelease(
+                           tag: release.tag,
+                           installedVersion: version) {
                         Text(L10n.t("有新版本可用，请到仓库手动下载。",
                                     "A newer release is available; download it manually from the repo."))
                             .font(.footnote).foregroundStyle(.orange)

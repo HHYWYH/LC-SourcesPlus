@@ -47,6 +47,13 @@ final class SourcesPlusCoordinator {
             // no install hook. Tab shows SafeModeView only.
             return
         }
+        // Surviving 8s counts as a finished launch. Waiting for
+        // the first full load / backgrounding misfired when the
+        // user opened a guest (ending this process) right away;
+        // a crash-on-launch still lands inside the window.
+        DispatchQueue.main.asyncAfter(deadline: .now() + 8) {
+            SafeMode.succeeded()
+        }
         NotificationCenter.default.addObserver(
             self, selector: #selector(appBackgrounded),
             name: UIApplication.didEnterBackgroundNotification,

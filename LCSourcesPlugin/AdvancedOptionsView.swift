@@ -55,8 +55,8 @@ struct AdvancedOptionsView: View {
                                 forKey: AppState.aggregateDetectionKey)
                             Task { await AppState.shared.load() }
                         }))
-                    Text(L10n.t("用内置源检测启用源未覆盖的已装 App 更新。仅在列表提示，不计角标，且永不静默安装（同 Bundle ID 可能是他人修改版）。",
-                                "Checks built-in sources for updates to installed apps your enabled sources do not cover. Hint only: not counted in the badge, and never silently installed (the same Bundle ID may be someone else's modified build)."))
+                    Text(L10n.t("用内置源检测启用源未覆盖的已装 App 更新。仅提示、不计角标、不静默安装，可手动安装（同 Bundle ID 可能是他人修改版）。",
+                                "Checks built-in sources for updates to installed apps your enabled sources do not cover. Hint only: not counted in the badge and never silently installed; manual install stays available (the same Bundle ID may be someone else's modified build)."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {
                     Text(L10n.t("安装", "Install"))
