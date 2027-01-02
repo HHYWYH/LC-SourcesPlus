@@ -63,3 +63,13 @@
 - Silent Install is experimental: LiveContainer deletes the old version before moving and signing the new package, so a signing failure cannot roll back. Use only with trusted sources.
 
 > ⭐ If this plugin helps you, a Star would be much appreciated — it's what keeps me updating and improving it.
+
+## Star History
+
+<a href="https://star-history.com/#HHYWYH/LC-SourcesPlus&Date">
+ <picture>
+  <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/svg?repos=HHYWYH/LC-SourcesPlus&type=Date&theme=dark" />
+  <source media="(prefers-color-scheme: light)" srcset="https://api.star-history.com/svg?repos=HHYWYH/LC-SourcesPlus&type=Date" />
+  <img alt="Star History Chart" src="https://api.star-history.com/svg?repos=HHYWYH/LC-SourcesPlus&type=Date" />
+ </picture>
+</a>
