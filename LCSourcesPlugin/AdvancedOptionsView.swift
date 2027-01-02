@@ -131,8 +131,8 @@ struct AdvancedOptionsView: View {
                     AppDefaults.store.set(true, forKey: "SilentInstallEnabled")
                 }
             } message: {
-                Text(L10n.t("更新将不再弹出替换确认。LiveContainer 会先删除旧版本再移入新包签名，签名失败时旧版本已经丢失且无法回滚。源被投毒或新版本有问题时也会无提示覆盖。来源未知的已装应用也会直接覆盖；已知来源不同时仍会弹出官方确认。仅建议配合可信源使用。",
-                            "Updates will no longer ask before replacing. LiveContainer deletes the old version before moving and signing the new package, so a signing failure loses the working version with no rollback. A compromised source or broken update will also overwrite silently. Apps whose origin is unknown are overwritten directly; a known different source still asks first. Use only with trusted sources."))
+                Text(L10n.t("更新将不再弹出替换确认。LiveContainer 会先删除旧版本再移入新包签名，签名失败时旧版本已经丢失且无法回滚。源被投毒或新版本有问题时也会无提示覆盖。来源未知的已装应用也会直接覆盖；换源时需在按钮上再点一次确认。仅建议配合可信源使用。",
+                            "Updates will no longer ask before replacing. LiveContainer deletes the old version before moving and signing the new package, so a signing failure loses the working version with no rollback. A compromised source or broken update will also overwrite silently. Apps whose origin is unknown are overwritten directly; switching sources asks for a second tap on the button. Use only with trusted sources."))
             }
             .alert(L10n.t("开启一键导入插件（实验）？",
                           "Enable One-tap Plugin Import (Experimental)?"),
