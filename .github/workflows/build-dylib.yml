@@ -39,6 +39,8 @@ jobs:
               - 'LCSourcesPlugin/PluginModels.swift'
               - 'LCSourcesPlugin/PluginImport.swift'
               - 'LCSourcesPlugin/PluginMachO.swift'
+              - 'LCSourcesPlugin/VersionComparator.swift'
+              - 'LCSourcesPlugin/Models.swift'
               - 'project.yml'
 
       - name: Run logic tests (iOS simulator)
