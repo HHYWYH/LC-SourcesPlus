@@ -83,8 +83,8 @@ enum PluginPaths {
         return urls
     }
     static var rescueText: String {
-        L10n.t("若 LiveContainer 无法打开，用「文件」App 删除 Documents/Tweaks/UIAddOns/ 下对应插件文件（及 Tweaks/global/ 下同名镜像），再重开。旧版备份在 Documents/PluginBackups/（.bak 后缀），改回原名放回 UIAddOns 即可手动恢复。",
-               "If LiveContainer won't open, delete the plugin file under Documents/Tweaks/UIAddOns/ (and any same-name mirror under Tweaks/global/) in the Files app, then reopen. The previous version is backed up in Documents/PluginBackups/ (.bak); rename it back into UIAddOns to restore manually.")
+        L10n.t("若 LiveContainer 无法打开，用「文件」App 删除 LiveContainer/Tweaks/UIAddOns/ 下对应插件文件（及 Tweaks/global/ 下同名镜像），再重开。旧版备份在 LiveContainer/PluginBackups/（.bak 后缀），改回原名放回 UIAddOns 即可手动恢复。",
+               "If LiveContainer won't open, delete the plugin file under LiveContainer/Tweaks/UIAddOns/ (and any same-name mirror under Tweaks/global/) in the Files app, then reopen. The previous version is backed up in LiveContainer/PluginBackups/ (.bak); rename it back into UIAddOns to restore manually.")
     }
 }
 

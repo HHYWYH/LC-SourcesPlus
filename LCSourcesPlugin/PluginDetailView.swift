@@ -157,8 +157,8 @@ struct PluginDetailView: View {
             Button(L10n.t("取消", "Cancel"), role: .cancel) {}
             Button(L10n.t("覆盖导入", "Overwrite")) { proceedImport() }
         } message: {
-            Text(L10n.t("本地已有同名插件（可能是手动拷入的，版本与目录记录不同或未知）。导入 v\(plugin.approvedVersion) 会先把旧文件备份到 Documents/PluginBackups/ 再覆盖。",
-                        "A same-name plugin is already installed (possibly copied manually; its version differs from the catalog record or is unknown). Importing v\(plugin.approvedVersion) backs the old file up to Documents/PluginBackups/ first."))
+            Text(L10n.t("本地已有同名插件（可能是手动拷入的，版本与目录记录不同或未知）。导入 v\(plugin.approvedVersion) 会先把旧文件备份到 LiveContainer/PluginBackups/ 再覆盖。",
+                        "A same-name plugin is already installed (possibly copied manually; its version differs from the catalog record or is unknown). Importing v\(plugin.approvedVersion) backs the old file up to LiveContainer/PluginBackups/ first."))
         }
         .alert(isSelf ? L10n.t("卸载源+ 自己？", "Uninstall Sources+ Itself?")
                       : L10n.t("卸载插件？", "Uninstall Plugin?"),
@@ -181,11 +181,11 @@ struct PluginDetailView: View {
                 + (plugin.dataPaths.isEmpty ? "" : L10n.t(
                     "\n\n卸载后会询问是否清理它的数据文件夹：\n"
                         + plugin.dataPaths
-                            .map { "Documents/\($0)" }
+                            .map { "LiveContainer/\($0)" }
                             .joined(separator: "\n"),
                     "\n\nAfter uninstalling you will be asked whether to clean up its data folders:\n"
                         + plugin.dataPaths
-                            .map { "Documents/\($0)" }
+                            .map { "LiveContainer/\($0)" }
                             .joined(separator: "\n"))))
         }
         .alert(L10n.t("导入完成", "Import Complete"),
@@ -209,12 +209,12 @@ struct PluginDetailView: View {
         } message: {
             Text(L10n.t("插件文件已删除。它的数据文件夹还在：\n"
                         + plugin.dataPaths
-                            .map { "Documents/\($0)" }
+                            .map { "LiveContainer/\($0)" }
                             .joined(separator: "\n")
                         + "\n\n清理将在下次启动时删除这些文件夹，插件的配置、日志和下载内容（如三合一的 downloads）会永久删除、不可恢复，重装后需重新配置。保留则重装可恢复原配置，但会残留占用空间。",
                         "The plugin file is deleted. Its data folders remain:\n"
                         + plugin.dataPaths
-                            .map { "Documents/\($0)" }
+                            .map { "LiveContainer/\($0)" }
                             .joined(separator: "\n")
                         + "\n\nCleaning up deletes these folders on next launch. Settings, logs and downloaded content (such as SanHeYi's downloads) will be permanently deleted and cannot be recovered; reinstalling would need fresh setup. Keeping them lets a reinstall restore your setup, but they take up space."))
         }
@@ -274,8 +274,8 @@ struct PluginDetailView: View {
                 }
             }
         } message: {
-            Text(L10n.t("将用 Documents/PluginBackups/ 里的上一版替换当前文件；当前文件会先存入备份，再次回退即可换回。彻底重启 LiveContainer 后生效。",
-                        "Replaces the current file with the previous version from Documents/PluginBackups/; the current file is saved into the backup first, so restoring again swaps back. Takes effect after fully restarting LiveContainer."))
+            Text(L10n.t("将用 LiveContainer/PluginBackups/ 里的上一版替换当前文件；当前文件会先存入备份，再次回退即可换回。彻底重启 LiveContainer 后生效。",
+                        "Replaces the current file with the previous version from LiveContainer/PluginBackups/; the current file is saved into the backup first, so restoring again swaps back. Takes effect after fully restarting LiveContainer."))
         }
         .alert(L10n.t("重启后生效", "Restart to Apply"),
                isPresented: $showingRestartHint) {
