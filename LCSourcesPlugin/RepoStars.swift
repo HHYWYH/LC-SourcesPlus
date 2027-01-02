@@ -1,6 +1,7 @@
 import SwiftUI
 import UIKit
 
+@MainActor
 final class RepoStars: ObservableObject {
     static let shared = RepoStars()
     @Published private(set) var stars: [String: Int] = [:]

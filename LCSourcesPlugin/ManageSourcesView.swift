@@ -33,6 +33,14 @@ struct ManageSourcesView: View {
                                 : L10n.t("没有新的源，已经是最新", "No new sources; already up to date")
                         }
                     }
+                    Button(L10n.t("恢复默认源", "Restore Default Sources")) {
+                        Task {
+                            let added = await state.restoreDefaultSources()
+                            importMessage = added > 0
+                                ? L10n.t("已恢复 \(added) 个默认源", "Restored \(added) default source(s)")
+                                : L10n.t("默认源都在，无需恢复", "All default sources present")
+                        }
+                    }
                     if let importMessage {
                         Text(importMessage).foregroundStyle(.secondary).font(.footnote)
                     }

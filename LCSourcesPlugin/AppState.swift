@@ -324,6 +324,21 @@ final class AppState: ObservableObject {
             LiveContainerDiscovery.managedSourceURLs = discovery.sourceURLs
             AppDefaults.store.set(true, forKey: LiveContainerDiscovery.managedSourcesSeededKey)
         }
+        // Default sources, added once (deduped by URL for
+        // existing users). The flag means a deleted default
+        // stays deleted; Manage Sources can restore them.
+        if !AppDefaults.store.bool(
+            forKey: LiveContainerDiscovery.defaultSourcesSeededKey) {
+            var managed = LiveContainerDiscovery.managedSourceURLs
+            for url in LiveContainerDiscovery.defaultSourceURLs
+            where !SourceURLNormalizer.contains(managed, url) {
+                managed.append(url)
+            }
+            LiveContainerDiscovery.managedSourceURLs = managed
+            AppDefaults.store.set(
+                true,
+                forKey: LiveContainerDiscovery.defaultSourcesSeededKey)
+        }
         disabledSourceURLs = LiveContainerDiscovery.disabledSourceURLs
         let urls = LiveContainerDiscovery.managedSourceURLs
             .filter { !disabledSourceURLs.contains($0.absoluteString) }
@@ -595,6 +610,23 @@ final class AppState: ObservableObject {
         var managed = LiveContainerDiscovery.managedSourceURLs
         var added = 0
         for url in native where !SourceURLNormalizer.contains(managed, url) {
+            HistoryStore.shared.noteSourceExplicitlyAdded(url)
+            managed.append(url)
+            added += 1
+        }
+        if added > 0 {
+            LiveContainerDiscovery.managedSourceURLs = managed
+            await load()
+        }
+        return added
+    }
+
+    /// Re-add any missing default sources. Returns count added.
+    func restoreDefaultSources() async -> Int {
+        var managed = LiveContainerDiscovery.managedSourceURLs
+        var added = 0
+        for url in LiveContainerDiscovery.defaultSourceURLs
+        where !SourceURLNormalizer.contains(managed, url) {
             HistoryStore.shared.noteSourceExplicitlyAdded(url)
             managed.append(url)
             added += 1

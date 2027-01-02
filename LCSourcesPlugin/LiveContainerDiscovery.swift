@@ -12,6 +12,18 @@ enum LiveContainerDiscovery {
     static let managedSourceURLsKey = "ManagedSourceURLs"
     static let managedSourcesSeededKey = "ManagedSourcesSeeded"
     static let disabledSourceURLsKey = "DisabledSourceURLs"
+    static let defaultSourcesSeededKey = "DefaultSourcesSeeded"
+
+    /// Sources added once so a fresh install is not empty.
+    /// Ordinary managed sources afterwards: can be disabled or
+    /// deleted, and deletion is not undone on next launch.
+    static let defaultSourceURLs: [URL] = [
+        "https://apps.altstore.io",
+        "https://raw.githubusercontent.com/bebound/AltGallery/master/all-apps.json",
+        "https://community-apps.sidestore.io/sidecommunity.json",
+        "https://alt.getutm.app",
+        "https://provenance-emu.com/apps.json",
+    ].compactMap(URL.init(string:))
     static let appGroupIDs = ["group.com.kdt.livecontainer",
                               "group.com.SideStore.SideStore"]
 

@@ -2,6 +2,7 @@ import SwiftUI
 import UIKit
 
 
+@MainActor
 final class PluginCatalogStore: ObservableObject {
     // Scan caches keyed by path|size|mtime so refreshInstallStates
     // does not re-parse every dylib on the main thread each time.

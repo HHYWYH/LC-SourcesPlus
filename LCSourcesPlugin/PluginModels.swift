@@ -109,7 +109,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=9"
+    static let embeddedBuild = "LCPluginBuild=10"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,
@@ -179,5 +179,3 @@ enum PluginInstallState: Equatable {
         }
     }
 }
-
-@MainActor

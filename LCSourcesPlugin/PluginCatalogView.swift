@@ -320,4 +320,3 @@ struct PluginDefaultIcon: View {
 /// Chosen over baking stars into catalog.json: no workflow
 /// change needed and the same cache serves IPA entries whose
 /// repo is parsed from their GitHub download URL.
-@MainActor
