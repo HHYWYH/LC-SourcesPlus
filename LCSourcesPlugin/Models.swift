@@ -355,6 +355,7 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     /// origin. `.other` updates show on the card only: no badge,
     /// no only-updates list, no silent install.
     var originMatch: OriginMatch = .unknown
+    var showsSourceName = false
     /// True when the user ignored the currently offered update version.
     var updateIgnored = false
 
@@ -608,6 +609,7 @@ struct AppEntry: Identifiable, Sendable, Equatable {
             && lhs.categoryName == rhs.categoryName
             && lhs.sourceName == rhs.sourceName
             && lhs.originMatch == rhs.originMatch
+            && lhs.showsSourceName == rhs.showsSourceName
             && lhs.rawUpdateInfo == rhs.rawUpdateInfo
             && lhs.showsNewBadge == rhs.showsNewBadge
             && lhs.metaText == rhs.metaText
@@ -645,15 +647,12 @@ enum OriginMatch: Equatable, Sendable {
         return .same
     }
 
-    /// Silent overwrite only for the same origin, or when the
-    /// origin is unknown and a single enabled source lists the app.
-    static func allowsSilent(_ match: OriginMatch,
-                             sourceCount: Int) -> Bool {
-        switch match {
-        case .same: return true
-        case .other: return false
-        case .unknown: return sourceCount == 1
-        }
+    /// Silent overwrite unless the origin is known to differ:
+    /// unknown origin overwrites directly (stated in the silent
+    /// install opt-in text); a known different source keeps the
+    /// official replace prompt for that one switch.
+    static func allowsSilent(_ match: OriginMatch) -> Bool {
+        match != .other
     }
 }
 
@@ -672,6 +671,10 @@ struct PendingInstall: Sendable, Equatable {
     /// only after a scan confirms the install landed.
     var originSource: String?
     var originRepo: String?
+    /// Bundle directory stamps (path|inode) present at launch;
+    /// completion requires a stamp not in this set, so version
+    /// equality across sources cannot fake a landed install.
+    var baseline: Set<String> = []
 
     init(bundleIdentifier: String, expectedVersion: String?,
          expectedBuildVersion: String? = nil, exactVersionMatch: Bool = false,

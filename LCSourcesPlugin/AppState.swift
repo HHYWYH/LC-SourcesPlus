@@ -433,6 +433,16 @@ final class AppState: ObservableObject {
             }
         }
         newEntries = deduped
+        // Same app in multiple sources: cards show their source
+        // name in the meta line so the copies are distinguishable.
+        let counts = Dictionary(newEntries.map {
+            (BundleID.normalized($0.app.bundleIdentifier), 1)
+        }, uniquingKeysWith: +)
+        for i in newEntries.indices {
+            let id = BundleID.normalized(
+                newEntries[i].app.bundleIdentifier)
+            newEntries[i].showsSourceName = (counts[id] ?? 0) > 1
+        }
         // Learn aliases for unmatched entries whose name and latest
         // version exactly match an installed app (wrong source ID).
         for i in newEntries.indices where newEntries[i].installed == nil {
@@ -861,6 +871,8 @@ final class AppState: ObservableObject {
             expectedBuildVersion: expectedBuildVersion,
             exactVersionMatch: exactVersionMatch,
             originSource: originSource, originRepo: originRepo)
+        pendingInstall?.baseline = Set(
+            stamps(for: pendingInstall!.bundleIdentifier).keys)
         startPendingPolling(delays: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 5, 10, 15, 15])
     }
 
@@ -896,21 +908,37 @@ final class AppState: ObservableObject {
         }
     }
 
+    /// Bundle directory stamps keyed by path|inode. LiveContainer
+    /// deletes the old bundle directory and moves the new one in
+    /// on overwrite, so a stamp outside the launch baseline is
+    /// the only reliable "install landed" signal: version checks
+    /// cannot tell a same-version source switch from no install,
+    /// and another source's lower version must not settle it.
+    private func stamps(for id: String) -> [String: InstalledApp] {
+        var result: [String: InstalledApp] = [:]
+        for app in installedApps where app.allBundleIdentifiers
+            .contains(where: { BundleID.normalized($0) == id }) {
+            let attrs = try? FileManager.default
+                .attributesOfItem(atPath: app.bundlePath)
+            if let inode = attrs?[.systemFileNumber] {
+                result["\(app.bundlePath)|\(inode)"] = app
+            }
+        }
+        return result
+    }
+
     private func clearPendingInstallIfSatisfied() {
         guard let pendingInstall else { return }
-        let installed = InstalledAppMatching.match(
-            sourceBundleIdentifier: pendingInstall.bundleIdentifier,
-            in: InstalledAppMatching.index(installedApps))
-        let entrySettled = entries.contains {
-            BundleID.normalized($0.app.bundleIdentifier) == pendingInstall.bundleIdentifier
-                && $0.isInstalled && $0.updateInfo == nil
-        }
-        if pendingInstall.isSatisfied(by: installed) || entrySettled {
+        let installed = stamps(for: pendingInstall.bundleIdentifier)
+            .first(where: {
+                !pendingInstall.baseline.contains($0.key)
+            })?.value
+        if let installed {
             // Scan confirmed the install landed: only now record
             // its origin, with the scanned version/build. Taps,
             // cancels and failures never write it.
             if let source = pendingInstall.originSource,
-               let installed, let version = installed.version {
+               let version = installed.version {
                 installOrigins[pendingInstall.bundleIdentifier] =
                     InstallOrigin(
                         source: SourceURLNormalizer.normalized(source),

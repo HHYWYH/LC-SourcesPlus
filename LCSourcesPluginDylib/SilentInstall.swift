@@ -78,20 +78,15 @@ final class SilentInstall {
                 && $0.downloadURL == url
                 && ($0.updateInfo != nil || !$0.isInstalled)
         }) else { hideCover(); return }
-        // Origin guard: a silent overwrite must come from the same
-        // source the installed copy came from (same bundle ID may
-        // be another author's modified build). Unknown origin is
-        // allowed only when one enabled source lists the app;
-        // otherwise the official replace prompt stays. New
-        // installs overwrite nothing and keep the return-to-tab.
-        if target.isInstalled {
-            let sourceCount = Set(AppState.shared.entries.filter {
-                $0.app.bundleIdentifier.lowercased()
-                    == bundleID.lowercased()
-            }.map { SourceURLNormalizer.normalized($0.sourceURL) }).count
-            guard OriginMatch.allowsSilent(target.originMatch,
-                                           sourceCount: sourceCount)
-            else { hideCover(); return }
+        // Origin guard: only a known different source keeps the
+        // official replace prompt (same bundle ID may be another
+        // author's modified build; that one switch is confirmed
+        // manually, then the record updates). Unknown origin
+        // overwrites directly, as stated when enabling silent
+        // install. New installs overwrite nothing.
+        if target.isInstalled,
+           !OriginMatch.allowsSilent(target.originMatch) {
+            hideCover(); return
         }
         // Count every copy, visible and hidden.
         let copies = Self.allModels().filter {

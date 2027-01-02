@@ -146,9 +146,8 @@ final class LogicTests: XCTestCase {
         XCTAssertEqual(OriginMatch.match(
             nil, source: "https://a.example/s.json", repo: nil,
             version: "1.0", build: nil), .unknown)
-        XCTAssertTrue(OriginMatch.allowsSilent(.same, sourceCount: 3))
-        XCTAssertFalse(OriginMatch.allowsSilent(.other, sourceCount: 1))
-        XCTAssertTrue(OriginMatch.allowsSilent(.unknown, sourceCount: 1))
-        XCTAssertFalse(OriginMatch.allowsSilent(.unknown, sourceCount: 2))
+        XCTAssertTrue(OriginMatch.allowsSilent(.same))
+        XCTAssertFalse(OriginMatch.allowsSilent(.other))
+        XCTAssertTrue(OriginMatch.allowsSilent(.unknown))
     }
 }

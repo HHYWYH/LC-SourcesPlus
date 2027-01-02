@@ -182,6 +182,13 @@ struct AppCard: View, Equatable {
 
     private var metaLine: some View {
         HStack(spacing: 4) {
+            if entry.showsSourceName {
+                Text(entry.sourceName)
+                    .foregroundStyle(.secondary)
+                if !entry.metaText.isEmpty {
+                    Text("·").foregroundStyle(.secondary)
+                }
+            }
             if !entry.metaText.isEmpty {
                 Text(entry.metaText)
                     .foregroundStyle(.secondary)
