@@ -17,6 +17,45 @@ final class LogicTests: XCTestCase {
                        .orderedDescending)
     }
 
+    func testComparableStripsHashOnly() {
+        XCTAssertEqual(
+            VersionComparator.comparable("1.0-a1b2c3d"), "1.0")
+        XCTAssertEqual(
+            VersionComparator.comparable("1.0-beta10"), "1.0-beta10")
+        XCTAssertEqual(
+            VersionComparator.comparable("2.1.0"), "2.1.0")
+        // Source lower than installed: no update.
+        XCTAssertEqual(
+            VersionComparator.compare(
+                VersionComparator.comparable("2.0"),
+                VersionComparator.comparable("1.9-a1b2c3d")),
+            .orderedDescending)
+        // Hash-only difference: no update.
+        XCTAssertEqual(
+            VersionComparator.compare(
+                VersionComparator.comparable("1.0-a1b2c3d"),
+                VersionComparator.comparable("1.0-9f8e7d6")),
+            .orderedSame)
+    }
+
+    func testDiagnosticsSanitizesQuery() {
+        XCTAssertEqual(
+            DiagnosticsLog.sanitized(
+                "fetch https://x.example/s.json?token=abc HTTP 200"),
+            "fetch https://x.example/s.json HTTP 200")
+    }
+
+    func testGitHubRepoFromReleaseURL() {
+        XCTAssertEqual(
+            GitHubBinding.repo(fromReleaseURL: URL(
+                string: "https://github.com/o/r/releases/download/v1/a.ipa")),
+            "o/r")
+        XCTAssertNil(GitHubBinding.repo(fromReleaseURL: URL(
+            string: "https://github.com/o/r")))
+        XCTAssertNil(GitHubBinding.repo(fromReleaseURL: URL(
+            string: "https://example.com/o/r/releases/download/v1/a.ipa")))
+    }
+
     func testCatalogParsing() {
         let json = #"{"schemaVersion":1,"plugins":[{"id":"a","name":"A","author":"x","repo":"x/a","placement":"uiaddons","installName":"A.dylib","approved":{"version":"1.0","build":3,"uuids":{"arm64":"abcd"}}},{"id":"bad"}]}"#
         let parsed = PluginCatalogStore.parse(Data(json.utf8))

@@ -209,6 +209,15 @@ enum SourceService {
         }
         let (data, response) = try await session.data(for: request)
         let http = response as? HTTPURLResponse
+        if let http {
+            var line = "fetch \(url.absoluteString) HTTP \(http.statusCode)"
+            if http.statusCode == 403 || http.statusCode == 429,
+               let reset = DiagnosticsLog.rateLimitResetText(
+                   headers: http.allHeaderFields) {
+                line += " rate-limit reset \(reset)"
+            }
+            DiagnosticsLog.record(line)
+        }
         if let http, SourceCacheLogic.shouldUseCachedBody(
             statusCode: http.statusCode, hasCachedBody: cached != nil),
            let cached {

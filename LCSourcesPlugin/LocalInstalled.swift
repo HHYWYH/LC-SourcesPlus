@@ -104,7 +104,12 @@ struct LocalInstalledCard: View {
 
 struct LocalInstalledDetailView: View {
     let app: InstalledApp
+    @EnvironmentObject private var state: AppState
     @State private var bundleSize: String?
+    @State private var bound: GitHubBindingCandidate?
+    @State private var latestRelease: GitHubBinding.LatestRelease?
+    @State private var manualRepo = ""
+    @State private var pendingCandidate: GitHubBindingCandidate?
     var body: some View {
         List {
             Section {
@@ -133,16 +138,115 @@ struct LocalInstalledDetailView: View {
                     row(L10n.t("安装路径", "Bundle Path"), app.bundlePath)
                 }
             }
+            githubBindingSection
         }
         .navigationTitle(app.name)
         .navigationBarTitleDisplayMode(.inline)
         .task {
+            bound = GitHubBinding.boundRepo(
+                bundleIdentifier: app.bundleIdentifier)
+            if let bound {
+                latestRelease = await GitHubBinding.latestRelease(
+                    repo: bound.repo)
+            }
             let path = app.bundlePath
             bundleSize = await Task.detached(priority: .utility) {
                 Self.formattedBundleSize(path: path)
             }.value
         }
     }
+    @ViewBuilder
+    private var githubBindingSection: some View {
+        Section(header: Text(L10n.t("GitHub 绑定", "GitHub Binding"))) {
+            if let bound {
+                row(L10n.t("已绑定仓库", "Bound Repo"), bound.repo)
+                row(L10n.t("来源", "Source"), bound.trust.label)
+                if let latestRelease {
+                    row(L10n.t("最新 Release", "Latest Release"),
+                        latestRelease.tag)
+                    if let version = app.version,
+                       VersionComparator.isNewer(
+                           VersionComparator.comparable(latestRelease.tag),
+                           than: VersionComparator.comparable(version)) {
+                        Text(L10n.t("有新版本可用，请到仓库手动下载。",
+                                    "A newer release is available; download it manually from the repo."))
+                            .font(.footnote).foregroundStyle(.orange)
+                    }
+                    if let url = latestRelease.url {
+                        Link(L10n.t("打开 Release", "Open Release"),
+                             destination: url)
+                    }
+                }
+                Button(L10n.t("解除绑定", "Unbind"), role: .destructive) {
+                    GitHubBinding.unbind(
+                        bundleIdentifier: app.bundleIdentifier)
+                    bound = nil
+                    latestRelease = nil
+                }
+            } else {
+                let candidates = GitHubBinding.candidates(
+                    bundleIdentifier: app.bundleIdentifier,
+                    enabled: state.entries,
+                    aggregate: state.aggregateEntries)
+                if candidates.isEmpty {
+                    Text(L10n.t("源数据中没有可推出的仓库，可手动粘贴 owner/repo 或仓库链接。",
+                                "No repo can be derived from source data; paste owner/repo or a repo link manually."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                }
+                ForEach(candidates) { candidate in
+                    Button {
+                        pendingCandidate = candidate
+                    } label: {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(candidate.repo)
+                            Text(candidate.trust.label)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                }
+                HStack {
+                    TextField("owner/repo", text: $manualRepo)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                    Button(L10n.t("绑定", "Bind")) {
+                        if let repo = AppEntry.githubRepo(
+                            from: manualRepo) {
+                            pendingCandidate = GitHubBindingCandidate(
+                                repo: repo, trust: .manual)
+                        }
+                    }
+                    .disabled(AppEntry.githubRepo(
+                        from: manualRepo) == nil)
+                }
+            }
+        }
+        .alert(L10n.t("确认绑定仓库？", "Bind This Repo?"),
+               isPresented: Binding(
+                   get: { pendingCandidate != nil },
+                   set: { if !$0 { pendingCandidate = nil } })) {
+            Button(L10n.t("取消", "Cancel"), role: .cancel) {
+                pendingCandidate = nil
+            }
+            Button(L10n.t("确认绑定", "Bind")) {
+                if let candidate = pendingCandidate {
+                    GitHubBinding.bind(
+                        bundleIdentifier: app.bundleIdentifier,
+                        candidate: candidate)
+                    bound = candidate
+                    Task {
+                        latestRelease = await GitHubBinding
+                            .latestRelease(repo: candidate.repo)
+                    }
+                }
+                pendingCandidate = nil
+            }
+        } message: {
+            Text(L10n.t("将 \(pendingCandidate?.repo ?? "") 与此 App 绑定，之后用其 Release 检测更新。绑定前请确认这是该 App 的官方仓库。",
+                        "Bind \(pendingCandidate?.repo ?? "") to this app and check its releases for updates. Confirm it is the app's official repo first."))
+        }
+    }
+
     private func row(_ title: String, _ value: String) -> some View {
         LabeledContent { Text(value).multilineTextAlignment(.trailing) } label: { Text(title) }
     }

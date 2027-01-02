@@ -58,6 +58,26 @@ enum VersionComparator {
         return compareBuild(lhs.buildVersion, rhs.buildVersion)
     }
 
+    /// Version with git-hash segments removed, for UPDATE
+    /// JUDGEMENT only (sorting keeps the raw string): a hash
+    /// segment compares lexicographically and invents updates
+    /// ("1.0-a1b2c3d" vs "1.0-9f8e7d6"). Segments that are pure
+    /// numbers or words (beta/rc) are kept, so beta users still
+    /// get beta updates; no blanket beta suppression.
+    static func comparable(_ version: String) -> String {
+        let parts = version.split(
+            whereSeparator: { ".-_+ ".contains($0) }).map(String.init)
+        let kept = parts.filter { part in
+            let isHash = (7...40).contains(part.count)
+                && part.allSatisfy { $0.isHexDigit }
+                && part.contains(where: { $0.isLetter })
+                && part.contains(where: { $0.isNumber })
+            return !isHash
+        }
+        return kept.count == parts.count
+            ? version : kept.joined(separator: ".")
+    }
+
     static func isNewer(_ candidate: String, than current: String) -> Bool {
         compare(current, candidate) == .orderedAscending
     }

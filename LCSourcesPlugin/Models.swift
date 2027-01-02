@@ -505,7 +505,12 @@ struct AppEntry: Identifiable, Sendable, Equatable {
                                   latest: AppVersion?) -> UpdateInfo? {
         guard let installed, let installedVersion = installed.version,
               let latest else { return nil }
-        let order = VersionComparator.compare(installedVersion, latest.version)
+        // Hash segments stripped for update judgement only;
+        // empty after stripping means no comparable version.
+        let old = VersionComparator.comparable(installedVersion)
+        let new = VersionComparator.comparable(latest.version)
+        guard !old.isEmpty, !new.isEmpty else { return nil }
+        let order = VersionComparator.compare(old, new)
         if order == .orderedAscending {
             return UpdateInfo(installedVersion: installedVersion,
                               latestVersion: latest.version,

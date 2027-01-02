@@ -270,6 +270,9 @@ struct ContentView: View {
             // Always visible: with zero sources the Installed tab
             // is the only way to reach local app cards.
             categoryChips(derived)
+            if !state.aggregateEntries.isEmpty {
+                aggregateHints
+            }
             content(derived)
                 // Horizontal swipe cycles categories (wrapping both
                 // ways). Simultaneous so list scrolling and card taps
@@ -290,6 +293,35 @@ struct ContentView: View {
             for: Notification.Name("SourcesPlusTabWillHide"))) { _ in
             dismissKeyboardIfSearchEmpty()
         }
+    }
+
+    /// Aggregate-source hints: tap opens detail for manual
+    /// install; install button path is not offered here and
+    /// silent install cannot arm for these entries.
+    private var aggregateHints: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(L10n.t("聚合源提示（不计角标）",
+                        "Aggregate hints (not in badge)"))
+                .font(.caption).foregroundStyle(.secondary)
+            ForEach(state.aggregateEntries) { entry in
+                Button {
+                    selectedEntry = entry
+                } label: {
+                    HStack {
+                        Text(entry.app.name).lineLimit(1)
+                        Spacer()
+                        if let update = entry.updateInfo {
+                            Text(L10n.t("可更新 \(update.installedVersion) → \(update.latestVersion)",
+                                        "Update \(update.installedVersion) → \(update.latestVersion)"))
+                                .font(.caption).foregroundStyle(.orange)
+                        }
+                    }
+                }
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(.horizontal)
+        .padding(.bottom, 6)
     }
 
     /// Menu (+) and refresh actions in the custom header.
@@ -346,7 +378,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.0 (17)")
+            Text("v2.1.0 (18)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {

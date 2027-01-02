@@ -9,6 +9,9 @@ struct AdvancedOptionsView: View {
     @State private var confirmingEnable = false
     @ObservedObject private var pluginStore = PluginCatalogStore.shared
     @State private var confirmingPluginImport = false
+    @State private var aggregateDetection =
+        AppDefaults.store.bool(
+            forKey: AppState.aggregateDetectionKey)
 
     var body: some View {
         NavigationStack {
@@ -40,6 +43,20 @@ struct AdvancedOptionsView: View {
                         }))
                     Text(L10n.t("开启后，插件详情页可一键下载、签名并导入目录所列版本的插件。关闭时只做更新提醒，并跳转上游 Release 手动下载。",
                                 "When on, plugin detail pages can download, sign and import the catalog-listed plugin version in one tap. When off, you only get update reminders and a link to download manually from the upstream Release."))
+                        .font(.footnote).foregroundStyle(.secondary)
+                    Toggle(L10n.t("聚合源更新检测",
+                                  "Aggregate Update Detection"),
+                           isOn: Binding(
+                        get: { aggregateDetection },
+                        set: { enabled in
+                            aggregateDetection = enabled
+                            AppDefaults.store.set(
+                                enabled,
+                                forKey: AppState.aggregateDetectionKey)
+                            Task { await AppState.shared.load() }
+                        }))
+                    Text(L10n.t("用内置源检测启用源未覆盖的已装 App 更新。仅在列表提示，不计角标，且永不静默安装（同 Bundle ID 可能是他人修改版）。",
+                                "Checks built-in sources for updates to installed apps your enabled sources do not cover. Hint only: not counted in the badge, and never silently installed (the same Bundle ID may be someone else's modified build)."))
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {
                     Text(L10n.t("安装", "Install"))
@@ -84,6 +101,7 @@ struct AdvancedOptionsView: View {
 struct InstalledDiagnosticsView: View {
     @EnvironmentObject private var state: AppState
     @Environment(\.dismiss) private var dismiss
+    @State private var diagnosticsCleared = false
 
     var body: some View {
         NavigationStack {
@@ -119,6 +137,27 @@ struct InstalledDiagnosticsView: View {
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                                 .textSelection(.enabled)
+                        }
+                    }
+                }
+                Section(header: Text(L10n.t("诊断日志", "Diagnostics Log"))) {
+                    let lines = diagnosticsCleared
+                        ? [] : DiagnosticsLog.lines
+                    if lines.isEmpty {
+                        Text(L10n.t("暂无记录", "No records yet"))
+                            .foregroundStyle(.secondary)
+                    }
+                    ForEach(Array(lines.suffix(50).enumerated()),
+                            id: \.offset) { _, line in
+                        Text(line)
+                            .font(.caption2)
+                            .textSelection(.enabled)
+                    }
+                    if !lines.isEmpty {
+                        Button(L10n.t("清除诊断日志", "Clear Diagnostics Log"),
+                               role: .destructive) {
+                            DiagnosticsLog.clear()
+                            diagnosticsCleared = true
                         }
                     }
                 }

@@ -29,6 +29,16 @@ final class AppState: ObservableObject {
     /// published (cached) entries; drives the subtle updating indicator.
     @Published private(set) var isRefreshing = false
     @Published private(set) var lastLoadedAt: Date?
+    /// Aggregate-source update hints: installed apps the
+    /// enabled sources do not cover, found in the built-in
+    /// aggregate sources. Hint only: never counted in
+    /// `updateCount`/badge, and never in `entries`, so silent
+    /// install (which arms only for `entries`) cannot use them.
+    @Published private(set) var aggregateEntries: [AppEntry] = []
+    static let aggregateDetectionKey = "AggregateUpdateDetectionEnabled"
+    var aggregateDetectionEnabled: Bool {
+        AppDefaults.store.bool(forKey: Self.aggregateDetectionKey)
+    }
 
     /// Install/update most recently launched from this app, if any.
     /// While set, the installed list is re-scanned periodically so the
@@ -271,6 +281,10 @@ final class AppState: ObservableObject {
     /// automatic loads are silent (no indicator), matching the
     /// plugin catalog's silent refresh.
     func load(forceNetwork: Bool = false) async {
+        if SafeMode.isActive {
+            DiagnosticsLog.record("load skipped: safe mode")
+            return
+        }
         if isLoading {
             // Remember the request; the running load repeats once.
             reloadRequested = true
@@ -381,6 +395,9 @@ final class AppState: ObservableObject {
             errors = []
             lastLoadedAt = Date()
             recordHistory()
+            await refreshAggregate(enabledURLs: urls,
+                                   forceNetwork: forceNetwork)
+            SafeMode.succeeded()
             return
         }
 
@@ -460,7 +477,76 @@ final class AppState: ObservableObject {
         isRefreshing = false
         lastLoadedAt = Date()
         recordHistory()
+        DiagnosticsLog.record(
+            "load finished entries=\(entries.count) updates=\(updateCount) errors=\(errors.count)")
+        await refreshAggregate(enabledURLs: urls,
+                               forceNetwork: forceNetwork)
+        SafeMode.succeeded()
+    }
 
+    /// Aggregate detection (default off): fetch built-in
+    /// sources the user has not enabled, keep only installed
+    /// apps no enabled source covers and that have an update.
+    /// Same Bundle ID in an aggregate source may be someone
+    /// else's modified build, hence hint-only + manual install.
+    private func refreshAggregate(enabledURLs: [URL],
+                                  forceNetwork: Bool) async {
+        guard aggregateDetectionEnabled else {
+            if !aggregateEntries.isEmpty { aggregateEntries = [] }
+            return
+        }
+        let enabledKeys = Set(enabledURLs.map(
+            SourceURLNormalizer.normalized))
+        let aggregateURLs = LiveContainerDiscovery.defaultSourceURLs
+            .filter { !enabledKeys.contains(
+                SourceURLNormalizer.normalized($0)) }
+        guard !aggregateURLs.isEmpty else { return }
+        var slots: [SourceService.FetchedSource?] =
+            Array(repeating: nil, count: aggregateURLs.count)
+        await withTaskGroup(
+            of: (Int, SourceService.FetchedSource?).self) { group in
+            for (index, url) in aggregateURLs.enumerated() {
+                group.addTask {
+                    (index, try? await SourceService.fetch(
+                        url, forceNetwork: forceNetwork))
+                }
+            }
+            for await (index, fetched) in group {
+                slots[index] = fetched
+            }
+        }
+        let covered = Set(entries.map {
+            BundleID.normalized($0.app.bundleIdentifier)
+        })
+        let installed = installedApps
+        let favorites = favoriteBundleIDs
+        let ignored = ignoredVersions
+        let built = await Task.detached(priority: .utility) {
+            Self.buildEntries(
+                slots: slots,
+                slotErrors: Array(repeating: nil, count: slots.count),
+                installedApps: installed,
+                favorites: favorites, ignored: ignored)
+        }.value
+        var bestByID: [String: AppEntry] = [:]
+        for entry in built.entries where entry.isInstalled
+            && entry.updateInfo != nil
+            && !covered.contains(
+                BundleID.normalized(entry.app.bundleIdentifier)) {
+            let id = BundleID.normalized(entry.app.bundleIdentifier)
+            if let existing = bestByID[id],
+               VersionComparator.compare(
+                   entry.latestVersion?.version ?? "",
+                   existing.latestVersion?.version ?? "")
+                   != .orderedDescending {
+                continue
+            }
+            bestByID[id] = entry
+        }
+        let hints = Array(bestByID.values)
+            .sorted { $0.app.name < $1.app.name }
+        if hints != aggregateEntries { aggregateEntries = hints }
+        DiagnosticsLog.record("aggregate hints=\(hints.count)")
     }
 
     /// Foreground check: avoid refetching sources on every scene

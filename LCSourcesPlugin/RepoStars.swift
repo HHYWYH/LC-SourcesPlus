@@ -79,6 +79,10 @@ final class RepoStars: ObservableObject {
                 .data(for: request),
               let http = response as? HTTPURLResponse else { return }
         if http.statusCode == 403 || http.statusCode == 429 {
+            let reset = DiagnosticsLog.rateLimitResetText(
+                headers: http.allHeaderFields) ?? "unknown"
+            DiagnosticsLog.record(
+                "github stars rate limited reset \(reset)")
             rateLimited = true
             queue.removeAll()
             return

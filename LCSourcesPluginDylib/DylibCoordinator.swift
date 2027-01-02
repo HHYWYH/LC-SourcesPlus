@@ -36,9 +36,21 @@ final class SourcesPlusCoordinator {
 
     /// Early start from the constructor: badge works before the
     /// tab is ever opened.
+    private(set) var safeMode = false
+
     func start() {
         guard !started else { return }
         started = true
+        safeMode = SafeMode.begin()
+        if safeMode {
+            // Safe mode: no network refresh, no plugin scan,
+            // no install hook. Tab shows SafeModeView only.
+            return
+        }
+        NotificationCenter.default.addObserver(
+            self, selector: #selector(appBackgrounded),
+            name: UIApplication.didEnterBackgroundNotification,
+            object: nil)
         NotificationCenter.default.addObserver(
             self, selector: #selector(sceneBecameAvailable),
             name: UIScene.didActivateNotification, object: nil)
@@ -67,7 +79,10 @@ final class SourcesPlusCoordinator {
     func makeTabViewController() -> UIViewController {
         start()
         let hosting = SourcesPlusHostingController(
-            rootView: ContentView().environmentObject(AppState.shared))
+            rootView: safeMode
+                ? AnyView(SafeModeView())
+                : AnyView(ContentView()
+                    .environmentObject(AppState.shared)))
         hosting.view.backgroundColor = .systemGroupedBackground
         hosting.onWillAppear = { [weak self] in
             self?.refreshOnEnter()
@@ -85,7 +100,12 @@ final class SourcesPlusCoordinator {
         return hosting
     }
 
+    @objc private func appBackgrounded() {
+        SafeMode.succeeded()
+    }
+
     @objc private func appListChanged() {
+        guard !safeMode else { return }
         Task { await AppState.shared.load() }
     }
 
@@ -103,6 +123,7 @@ final class SourcesPlusCoordinator {
     }
 
     private func refreshOnEnter() {
+        guard !safeMode else { return }
         if didInitialLoad {
             Task {
                 async let apps: Void =
@@ -118,6 +139,7 @@ final class SourcesPlusCoordinator {
     }
 
     private func refreshBadgeIfStale() {
+        guard !safeMode else { return }
         if didInitialLoad {
             Task { await AppState.shared.loadIfStale(minInterval: 30 * 60) }
         } else {
