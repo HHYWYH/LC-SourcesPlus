@@ -93,12 +93,8 @@ struct PluginCard: View {
                     if let count = plugin.stars
                         ?? repoStars.stars[plugin.repo] {
                         Text("·").foregroundStyle(.secondary)
-                        HStack(spacing: 2) {
-                            Text(RepoStars.format(count))
-                                .foregroundStyle(.secondary)
-                            Image(systemName: "star.fill")
-                                .foregroundStyle(RepoStars.starColor)
-                        }
+                        Text("Star • \(RepoStars.format(count))")
+                            .foregroundStyle(RepoStars.starColor)
                     }
                 }
                 .font(.caption)

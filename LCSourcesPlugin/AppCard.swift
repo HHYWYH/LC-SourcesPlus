@@ -198,12 +198,8 @@ struct AppCard: View, Equatable {
                 if !entry.metaText.isEmpty {
                     Text("·").foregroundStyle(.secondary)
                 }
-                HStack(spacing: 2) {
-                    Text(RepoStars.format(stars))
-                        .foregroundStyle(.secondary)
-                    Image(systemName: "star.fill")
-                        .foregroundStyle(RepoStars.starColor)
-                }
+                Text("Star • \(RepoStars.format(stars))")
+                    .foregroundStyle(RepoStars.starColor)
             }
         }
         .font(.caption)
