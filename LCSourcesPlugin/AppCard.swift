@@ -49,6 +49,7 @@ struct AppCard: View, Equatable {
     var downloadPhase: DownloadManager.Phase?
     var onOpen: () -> Void
     var onInstall: () -> Void
+    @State private var confirming = false
 
     /// Closures capture the same entry, so entry + download phase
     /// decide: unchanged cards skip re-rendering during
@@ -209,8 +210,28 @@ struct AppCard: View, Equatable {
         .lineLimit(1)
     }
 
+    /// Known different source: first tap arms confirmation on
+    /// the button itself, second tap within 3s overwrites.
+    private var needsConfirm: Bool {
+        entry.isInstalled && entry.originMatch == .other
+            && entry.updateInfo != nil && downloadPhase == nil
+    }
+
+    private func tapInstall() {
+        if needsConfirm && !confirming {
+            confirming = true
+            Task { @MainActor in
+                try? await Task.sleep(nanoseconds: 3_000_000_000)
+                confirming = false
+            }
+        } else {
+            confirming = false
+            onInstall()
+        }
+    }
+
     private var installButton: some View {
-        Button(action: onInstall) {
+        Button(action: tapInstall) {
             if case .downloading(let fraction) = downloadPhase {
                 HStack(spacing: 6) {
                     DownloadProgressRing(fraction: fraction, size: 28)
@@ -246,6 +267,11 @@ struct AppCard: View, Equatable {
             return L10n.t("重试", "Retry")
         case nil:
             break
+        }
+        if needsConfirm {
+            return confirming
+                ? L10n.t("确认覆盖？", "Overwrite?")
+                : L10n.t("换源更新", "Switch & Update")
         }
         if entry.updateInfo != nil { return L10n.t("更新", "Update") }
         if entry.isInstalled { return L10n.t("已安装", "Installed") }
