@@ -28,7 +28,21 @@ jobs:
       - name: Generate Xcode project
         run: xcodegen generate
 
+      - name: Check whether logic tests are needed
+        id: testpaths
+        uses: dorny/paths-filter@v3
+        with:
+          filters: |
+            logic:
+              - 'Tests/**'
+              - 'LCSourcesPlugin/PluginCatalog.swift'
+              - 'LCSourcesPlugin/PluginModels.swift'
+              - 'LCSourcesPlugin/PluginImport.swift'
+              - 'LCSourcesPlugin/PluginMachO.swift'
+              - 'project.yml'
+
       - name: Run logic tests (iOS simulator)
+        if: steps.testpaths.outputs.logic == 'true' || github.event_name == 'workflow_dispatch'
         run: |
           xcodebuild -version
           UDID=$(xcrun simctl list devices available | grep -E 'iPhone' | head -n 1 | sed -E 's/.*\(([0-9A-Fa-f-]{36})\).*/\1/')
