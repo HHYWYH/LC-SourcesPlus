@@ -116,6 +116,10 @@ struct ManageSourcesView: View {
            state.sourceNames.indices.contains(index) {
             return state.sourceNames[index]
         }
+        if let preset = LiveContainerDiscovery
+            .defaultSourceNames[url.absoluteString] {
+            return preset
+        }
         return url.host ?? url.absoluteString
     }
 

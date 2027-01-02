@@ -68,8 +68,10 @@ final class PluginCatalogStore: ObservableObject {
     init() {
         oneTapImportEnabled =
             AppDefaults.store.bool(forKey: Self.oneTapKey)
-        // Absent key = enabled (also old backups without the
-        // field restore as enabled).
+        // First launch defaults enabled; a stored user choice
+        // (including from a backup) always wins.
+        AppDefaults.store.register(
+            defaults: [Self.pluginSourceKey: true])
         pluginSourceEnabled =
             AppDefaults.store.object(forKey: Self.pluginSourceKey)
                 as? Bool ?? true
