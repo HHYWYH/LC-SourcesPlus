@@ -441,7 +441,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (11)")
+            Text("v2.1.1 (12)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -807,6 +807,9 @@ struct ContentView: View {
         if phase == nil, entry.isInstalled, entry.updateInfo == nil {
             selectedEntry = entry
         } else if let downloadURL = entry.downloadURL {
+            if entry.originMatch == .other {
+                state.approvedSwitches.insert(downloadURL)
+            }
             InstallFlow.start(
                 bundleIdentifier: entry.app.bundleIdentifier,
                 downloadURL: downloadURL,
