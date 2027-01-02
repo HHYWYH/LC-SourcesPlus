@@ -158,21 +158,21 @@ struct LocalInstalledDetailView: View {
     @ViewBuilder
     private var githubBindingSection: some View {
         Section(header: Text(L10n.t("GitHub 绑定", "GitHub Binding"))) {
-            if let bound {
-                row(L10n.t("已绑定仓库", "Bound Repo"), bound.repo)
-                row(L10n.t("来源", "Source"), bound.trust.label)
-                if let latestRelease {
+            if let boundRepo = bound {
+                row(L10n.t("已绑定仓库", "Bound Repo"), boundRepo.repo)
+                row(L10n.t("来源", "Source"), boundRepo.trust.label)
+                if let release = latestRelease {
                     row(L10n.t("最新 Release", "Latest Release"),
-                        latestRelease.tag)
+                        release.tag)
                     if let version = app.version,
                        VersionComparator.isNewer(
-                           VersionComparator.comparable(latestRelease.tag),
+                           VersionComparator.comparable(release.tag),
                            than: VersionComparator.comparable(version)) {
                         Text(L10n.t("有新版本可用，请到仓库手动下载。",
                                     "A newer release is available; download it manually from the repo."))
                             .font(.footnote).foregroundStyle(.orange)
                     }
-                    if let url = latestRelease.url {
+                    if let url = release.url {
                         Link(L10n.t("打开 Release", "Open Release"),
                              destination: url)
                     }
