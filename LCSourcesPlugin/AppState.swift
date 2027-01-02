@@ -31,10 +31,47 @@ final class AppState: ObservableObject {
     @Published private(set) var lastLoadedAt: Date?
     /// Aggregate-source update hints: installed apps the
     /// enabled sources do not cover, found in the built-in
-    /// aggregate sources. Hint only: never counted in
-    /// `updateCount`/badge, and never in `entries`, so silent
-    /// install (which arms only for `entries`) cannot use them.
+    /// aggregate sources. Hint only: not counted in
+    /// `updateCount`/badge, never silently installed (silent
+    /// install arms only for `entries`, and these never enter
+    /// it); manual install from the detail page stays available.
     @Published private(set) var aggregateEntries: [AppEntry] = []
+
+    /// Live-filtered aggregate hints: `aggregateEntries` is only
+    /// rebuilt on a full load, so an installed/ignored hint would
+    /// linger. Re-check against the current installed list and
+    /// ignored versions on every access (pure; no side effects).
+    var visibleAggregateHints: [AppEntry] {
+        aggregateEntries.filter { entry in
+            let id = BundleID.normalized(entry.app.bundleIdentifier)
+            guard let app = installedApps.first(where: {
+                      BundleID.normalized($0.bundleIdentifier) == id }),
+                  let latest = entry.latestVersion else { return false }
+            let key = IgnoredVersions.key(
+                bundleIdentifier: entry.app.bundleIdentifier,
+                version: latest.version,
+                buildVersion: latest.buildVersion)
+            return !ignoredVersions.contains(key)
+                && AppEntry.makeRawUpdateInfo(
+                    installed: app, latest: latest) != nil
+        }
+    }
+
+    private var lastVisibleAggregateIDs: Set<String> = []
+
+    /// After an installed scan (never from a view computed
+    /// property): hints that just disappeared were installed or
+    /// ignored, so clear their downloaded-file ready state --
+    /// the entries-based cleanup never sees aggregate entries.
+    func reconcileAggregateHints() {
+        let now = Set(visibleAggregateHints.map {
+            BundleID.normalized($0.app.bundleIdentifier)
+        })
+        for id in lastVisibleAggregateIDs.subtracting(now) {
+            DownloadManager.shared.clearReady(id)
+        }
+        lastVisibleAggregateIDs = now
+    }
     static let aggregateDetectionKey = "AggregateUpdateDetectionEnabled"
     var aggregateDetectionEnabled: Bool {
         AppDefaults.store.bool(forKey: Self.aggregateDetectionKey)
@@ -546,6 +583,7 @@ final class AppState: ObservableObject {
         let hints = Array(bestByID.values)
             .sorted { $0.app.name < $1.app.name }
         if hints != aggregateEntries { aggregateEntries = hints }
+        reconcileAggregateHints()
         DiagnosticsLog.record("aggregate hints=\(hints.count)")
     }
 
@@ -599,6 +637,7 @@ final class AppState: ObservableObject {
         }.value
         applyDiscovery(discovery)
         await rematchEntries()
+        reconcileAggregateHints()
         HistoryStore.shared.recordInstalled(
             installedApps: installedApps, entries: entries)
         clearPendingInstallIfSatisfied()
