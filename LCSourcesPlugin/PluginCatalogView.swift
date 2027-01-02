@@ -7,6 +7,8 @@ struct PluginCatalogView: View {
     let sortOrder: EntrySortOrder
     let onlyUpdates: Bool
     let onOpen: (CatalogPlugin) -> Void
+    @State private var showingRestartHint = false
+    @State private var alertMessage: String?
 
     private var visible: [CatalogPlugin] {
         let query = searchText.lowercased()
@@ -102,24 +104,7 @@ struct PluginCatalogView: View {
                                 if state != .notInstalled,
                                    plugin.id != "sources-plus" {
                                     Button {
-                                        let enabling =
-                                            store.isDisabled(state)
-                                        if store.setEnabled(
-                                            enabling, for: plugin) {
-                                            showingRestartHint = true
-                                        } else {
-                                            let conflicts = enabling
-                                                ? store.installedConflicts(
-                                                    of: plugin) : []
-                                            alertMessage =
-                                                conflicts.isEmpty
-                                                ? L10n.t(
-                                                    "操作失败，文件未移动。",
-                                                    "Failed; no file was moved.")
-                                                : L10n.t(
-                                                    "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能同时启用。请先停用或卸载对方。",
-                                                    "Conflicts with enabled \(conflicts.joined(separator: ", ")); they cannot be enabled together. Disable or uninstall the other plugin first.")
-                                        }
+                                        toggleEnabled(plugin, state: state)
                                     } label: {
                                         Label(store.isDisabled(state)
                                               ? L10n.t("启用（重启后生效）",
@@ -133,22 +118,7 @@ struct PluginCatalogView: View {
                                 }
                                 if store.hasBackup(plugin) {
                                     Button {
-                                        if store.restoreBackup(plugin) {
-                                            showingRestartHint = true
-                                        } else {
-                                            let conflicts =
-                                                state == .notInstalled
-                                                ? store.installedConflicts(
-                                                    of: plugin) : []
-                                            alertMessage =
-                                                conflicts.isEmpty
-                                                ? L10n.t(
-                                                    "回退失败，当前文件未被替换。",
-                                                    "Restore failed; the current file was not replaced.")
-                                                : L10n.t(
-                                                    "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能回退启用。请先停用或卸载对方。",
-                                                    "Conflicts with enabled \(conflicts.joined(separator: ", ")); cannot restore into the load directory. Disable or uninstall the other plugin first.")
-                                        }
+                                        restorePrevious(plugin, state: state)
                                     } label: {
                                         Label(L10n.t("回退上一版（重启后生效）",
                                                      "Restore Previous (restart to apply)"),
@@ -218,6 +188,39 @@ struct PluginCatalogView: View {
         } message: {
             Text(alertMessage ?? "")
         }
+    }
+
+    private func toggleEnabled(_ plugin: CatalogPlugin,
+                               state: PluginInstallState) {
+        let enabling = store.isDisabled(state)
+        if store.setEnabled(enabling, for: plugin) {
+            showingRestartHint = true
+            return
+        }
+        let conflicts = enabling
+            ? store.installedConflicts(of: plugin) : []
+        alertMessage = conflicts.isEmpty
+            ? L10n.t("操作失败，文件未移动。",
+                     "Failed; no file was moved.")
+            : L10n.t(
+                "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能同时启用。请先停用或卸载对方。",
+                "Conflicts with enabled \(conflicts.joined(separator: ", ")); they cannot be enabled together. Disable or uninstall the other plugin first.")
+    }
+
+    private func restorePrevious(_ plugin: CatalogPlugin,
+                                 state: PluginInstallState) {
+        if store.restoreBackup(plugin) {
+            showingRestartHint = true
+            return
+        }
+        let conflicts = state == .notInstalled
+            ? store.installedConflicts(of: plugin) : []
+        alertMessage = conflicts.isEmpty
+            ? L10n.t("回退失败，当前文件未被替换。",
+                     "Restore failed; the current file was not replaced.")
+            : L10n.t(
+                "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能回退启用。请先停用或卸载对方。",
+                "Conflicts with enabled \(conflicts.joined(separator: ", ")); cannot restore into the load directory. Disable or uninstall the other plugin first.")
     }
 }
 
