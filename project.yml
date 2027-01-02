@@ -1,4 +1,4 @@
-# 源+ (Sources+) v2.1.1: LiveContainer Add-on dylib only.
+# 源+ (Sources+) v2.1.1: LiveContainer Add-on dylib only. [test] build 12 retrigger
 name: LCSourcesPlus
 options:
   bundleIdPrefix: com.jhon
