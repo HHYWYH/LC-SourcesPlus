@@ -174,8 +174,8 @@ struct ContentView: View {
                 }
             }
             best.sourceCount = sourceCounts[id] ?? Set(group.map(\.sourceURL.absoluteString)).count
-            best.isFavorite = group.contains(\.isFavorite)
-            best.showsNewBadge = group.contains(\.showsNewBadge)
+            best.isFavorite = group.contains(where: \.isFavorite)
+            best.showsNewBadge = group.contains(where: \.showsNewBadge)
             return best
         }
     }
@@ -433,7 +433,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (5)")
+            Text("v2.1.1 (6)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
