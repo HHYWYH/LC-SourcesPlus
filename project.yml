@@ -1,4 +1,4 @@
-# 源+ (Sources+) v2.1.1: LiveContainer Add-on dylib only. [test] build 12 retrigger
+# 源+ (Sources+) v2.1.2: LiveContainer Add-on dylib only.
 name: LCSourcesPlus
 options:
   bundleIdPrefix: com.jhon
@@ -8,8 +8,8 @@ options:
 settings:
   base:
     SWIFT_VERSION: "5.0"
-    MARKETING_VERSION: "2.1.1"
-    CURRENT_PROJECT_VERSION: "16"
+    MARKETING_VERSION: "2.1.2"
+    CURRENT_PROJECT_VERSION: "0"
 targets:
   LCSourcesPlus:
     type: library.dynamic
