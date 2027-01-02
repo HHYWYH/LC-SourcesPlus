@@ -868,14 +868,14 @@ final class AppState: ObservableObject {
                              exactVersionMatch: Bool = false,
                              originSource: String? = nil,
                              originRepo: String? = nil) {
-        pendingInstall = PendingInstall(
+        var pending = PendingInstall(
             bundleIdentifier: bundleIdentifier,
             expectedVersion: expectedVersion,
             expectedBuildVersion: expectedBuildVersion,
             exactVersionMatch: exactVersionMatch,
             originSource: originSource, originRepo: originRepo)
-        pendingInstall?.baseline = Set(
-            stamps(for: pendingInstall!.bundleIdentifier).keys)
+        pending.baseline = Set(stamps(for: bundleIdentifier).keys)
+        pendingInstall = pending
         startPendingPolling(delays: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 5, 10, 15, 15])
     }
 
