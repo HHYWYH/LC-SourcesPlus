@@ -198,7 +198,7 @@ struct AppCard: View, Equatable {
                 if !entry.metaText.isEmpty {
                     Text("·").foregroundStyle(.secondary)
                 }
-                Text("Star • \(RepoStars.format(stars))")
+                Text("Star · \(RepoStars.format(stars))")
                     .foregroundStyle(RepoStars.starColor)
             }
         }

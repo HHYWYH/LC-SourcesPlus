@@ -93,7 +93,7 @@ struct PluginCard: View {
                     if let count = plugin.stars
                         ?? repoStars.stars[plugin.repo] {
                         Text("·").foregroundStyle(.secondary)
-                        Text("Star • \(RepoStars.format(count))")
+                        Text("Star · \(RepoStars.format(count))")
                             .foregroundStyle(RepoStars.starColor)
                     }
                 }

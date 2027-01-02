@@ -156,6 +156,7 @@ struct PluginCatalogView: View {
                     // fetch and showed the cache notice.
                     await Task { await store.refresh(force: true) }.value
                 }
+                .scrollDismissesKeyboard(.immediately)
                 .overlay(alignment: .bottom) {
                     if store.usingCache {
                         Text(L10n.t("目录更新失败，显示本地缓存",

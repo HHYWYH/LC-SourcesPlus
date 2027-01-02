@@ -275,12 +275,11 @@ struct ContentView: View {
         }
     }
 
-    /// Dismiss the keyboard when the search field is empty, so
-    /// scrolling the list or leaving the Sources tab does not leave
-    /// the keyboard covering the screen. With text entered the
-    /// keyboard stays, since the user is mid-search.
-    private func dismissKeyboardIfSearchEmpty() {
-        guard searchText.isEmpty else { return }
+    /// Dismiss the keyboard when scrolling the list below the
+    /// search field, even with text entered: the user is browsing
+    /// results now, and the keyboard only covers them. The search
+    /// text itself is kept.
+    private func dismissKeyboard() {
         searchFocused = false
         UIApplication.shared.sendAction(
             #selector(UIResponder.resignFirstResponder),
@@ -347,7 +346,7 @@ struct ContentView: View {
         .background(Color(.systemGroupedBackground))
         .onReceive(NotificationCenter.default.publisher(
             for: Notification.Name("SourcesPlusTabWillHide"))) { _ in
-            dismissKeyboardIfSearchEmpty()
+            dismissKeyboard()
         }
     }
 
@@ -441,7 +440,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (15)")
+            Text("v2.1.1 (16)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -780,9 +779,10 @@ struct ContentView: View {
                     _ = await (apps, catalog)
                 }.value
             }
+            .scrollDismissesKeyboard(.immediately)
             .simultaneousGesture(
                 DragGesture(minimumDistance: 12)
-                    .onChanged { _ in dismissKeyboardIfSearchEmpty() }
+                    .onChanged { _ in dismissKeyboard() }
             )
             .overlay(alignment: .bottom) {
                 if !state.errors.isEmpty {

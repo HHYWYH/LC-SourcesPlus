@@ -5,10 +5,13 @@ import UIKit
 final class RepoStars: ObservableObject {
     static let shared = RepoStars()
     @Published private(set) var stars: [String: Int] = [:]
-    /// Sidecar stars by lowercased bundle ID, generated daily in
-    /// LC-Dylib-Catalog from AltGallery (upstream declined to add
-    /// stars fields; see bebound/AltGallery#104). Priority:
-    /// source JSON > sidecar > cache > live fetch.
+    /// Sidecar stars by lowercased "owner/repo", generated daily
+    /// in LC-Dylib-Catalog (upstream declined to add stars fields;
+    /// see bebound/AltGallery#104). Keyed by repo, NOT bundle ID:
+    /// the same bundle ID can be different builds from different
+    /// repos (e.g. Nuvio vs Nuvio Enhanced) and must not share a
+    /// star count. Priority: source JSON > sidecar > cache >
+    /// live fetch.
     @Published private(set) var sidecarStars: [String: Int] = [:]
     private var fetchedAt: [String: Date] = [:]
     private var inFlight: Set<String> = []
@@ -16,7 +19,7 @@ final class RepoStars: ObservableObject {
     private var rateLimited = false
     private static let cacheKey = "RepoStarsCache"
     private static let ttl: TimeInterval = 7 * 24 * 3600
-    private static let sidecarKey = "RepoStarsSidecar"
+    private static let sidecarKey = "RepoStarsSidecarByRepo"
     private static let sidecarAtKey = "RepoStarsSidecarAt"
     private static let sidecarURL = URL(string: "https://raw.githubusercontent.com/HHYWYH/LC-Dylib-Catalog/main/stars.json")!
 
@@ -35,7 +38,10 @@ final class RepoStars: ObservableObject {
             sidecarStars = sidecar
         }
         let at = AppDefaults.store.double(forKey: Self.sidecarAtKey)
-        if Date().timeIntervalSince1970 - at > 24 * 3600 {
+        // Empty (first run, or cache from the old bundle-ID keying)
+        // fetches immediately instead of waiting out the throttle.
+        if sidecarStars.isEmpty
+            || Date().timeIntervalSince1970 - at > 24 * 3600 {
             Task { await fetchSidecar() }
         }
     }
@@ -46,12 +52,30 @@ final class RepoStars: ObservableObject {
               (response as? HTTPURLResponse)?.statusCode == 200,
               let object = try? JSONSerialization.jsonObject(
                   with: data) as? [String: Any],
-              let apps = object["apps"] as? [String: [String: Any]]
+              object["apps"] is [String: [String: Any]]
+                  || object["repos"] is [String: Any]
         else { return }
         var parsed: [String: Int] = [:]
-        for (bundleID, entry) in apps {
-            if let count = entry["stars"] as? Int, count >= 0 {
-                parsed[bundleID.lowercased()] = count
+        // Preferred: explicit repo -> stars map (covers every repo,
+        // including second repos sharing a bundle ID).
+        if let repos = object["repos"] as? [String: Any] {
+            for (repo, value) in repos {
+                if let count = value as? Int, count >= 0 {
+                    parsed[repo.lowercased()] = count
+                }
+            }
+        }
+        // Fallback for older sidecars: derive repo from each app
+        // entry's repoURL (only the first repo per bundle ID is
+        // present there, which is exactly why "repos" exists).
+        if parsed.isEmpty,
+           let apps = object["apps"] as? [String: [String: Any]] {
+            for (_, entry) in apps {
+                if let count = entry["stars"] as? Int, count >= 0,
+                   let repoURL = entry["repoURL"] as? String,
+                   let repo = Self.repo(from: URL(string: repoURL)) {
+                    parsed[repo.lowercased()] = count
+                }
             }
         }
         guard !parsed.isEmpty else { return }

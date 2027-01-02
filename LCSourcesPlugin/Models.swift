@@ -396,10 +396,14 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     }
 
     /// Star count: source JSON > sidecar > fetched cache.
+    /// Sidecar and cache are keyed by repo: same bundle ID from a
+    /// different repo (modified build) never reuses another
+    /// repo's count. No derivable repo -> no sidecar/cache star.
     func resolvedStars(cached: [String: Int],
                        sidecar: [String: Int] = [:]) -> Int? {
-        app.stars ?? sidecar[app.bundleIdentifier.lowercased()]
-            ?? githubRepo.flatMap { cached[$0] }
+        if let stars = app.stars { return stars }
+        guard let repo = githubRepo else { return nil }
+        return sidecar[repo.lowercased()] ?? cached[repo]
     }
     var introduction: String?
     /// Latest version's release notes, shown in their own detail
