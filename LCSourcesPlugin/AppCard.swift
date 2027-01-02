@@ -104,6 +104,13 @@ struct AppCard: View, Equatable {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                     }
+                    if entry.showsSourceName {
+                        Text(entry.sourceName)
+                            .font(.caption)
+                            .fontWeight(.semibold)
+                            .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
+                            .lineLimit(1)
+                    }
                 }
                 Spacer(minLength: 8)
                 VStack(alignment: .trailing, spacing: 4) {
@@ -183,13 +190,6 @@ struct AppCard: View, Equatable {
 
     private var metaLine: some View {
         HStack(spacing: 4) {
-            if entry.showsSourceName {
-                Text(entry.sourceName)
-                    .foregroundStyle(.secondary)
-                if !entry.metaText.isEmpty {
-                    Text("·").foregroundStyle(.secondary)
-                }
-            }
             if !entry.metaText.isEmpty {
                 Text(entry.metaText)
                     .foregroundStyle(.secondary)
