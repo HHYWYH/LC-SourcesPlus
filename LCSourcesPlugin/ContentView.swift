@@ -23,6 +23,12 @@ struct ContentView: View {
     @State private var showingHistory = false
     @State private var ignoreAllCount: Int?
     @State private var clearIgnoresCount: Int?
+    /// Set while a horizontal category swipe is in progress and
+    /// kept briefly after it ends: the finger lifting over a
+    /// (possibly newly-switched-in) card must never fire its
+    /// install button -- a silent install triggered by swiping
+    /// tabs is unacceptable. Card open is suppressed too.
+    @State private var suppressCardActionsUntil = Date.distantPast
 
     /// Sentinel selection for the leading "已安装" chip (not a real category).
     private static let installedCategory = "__installed__"
@@ -330,8 +336,27 @@ struct ContentView: View {
                 // empty category can be swiped out of; the chip strip
                 // above keeps its own horizontal scrolling.
                 .simultaneousGesture(
-                    DragGesture(minimumDistance: 30)
+                    DragGesture(minimumDistance: 12)
+                        .onChanged { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            if abs(dx) > 24, abs(dx) > abs(dy) * 1.5,
+                               suppressCardActionsUntil
+                                   < Date().addingTimeInterval(0.5) {
+                                suppressCardActionsUntil =
+                                    Date().addingTimeInterval(1)
+                            }
+                        }
                         .onEnded { value in
+                            let dx = value.translation.width
+                            let dy = value.translation.height
+                            if abs(dx) > 24, abs(dx) > abs(dy) * 1.5 {
+                                // Cooldown past touch-up: whichever
+                                // card ends up under the finger, its
+                                // install button cannot fire.
+                                suppressCardActionsUntil =
+                                    Date().addingTimeInterval(0.8)
+                            }
                             switchCategory(translation: value.translation,
                                            derived: derived)
                         }
@@ -434,7 +459,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (8)")
+            Text("v2.1.1 (9)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -674,6 +699,7 @@ struct ContentView: View {
             PluginCatalogView(store: pluginStore, searchText: searchText,
                               sortOrder: state.sortOrder,
                               onlyUpdates: onlyUpdates) {
+                guard Date() >= suppressCardActionsUntil else { return }
                 selectedPlugin = $0
             }
         } else if state.isLoading && state.entries.isEmpty {
@@ -709,7 +735,11 @@ struct ContentView: View {
                                 showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),
-                                onOpen: { selectedEntry = entry },
+                                onOpen: {
+                                    guard Date() >= suppressCardActionsUntil
+                                    else { return }
+                                    selectedEntry = entry
+                                },
                                 onInstall: { install(entry) })
                             .equatable()
                             .contextMenu {
@@ -748,7 +778,11 @@ struct ContentView: View {
                             }
                     }
                     ForEach(selectedCategory == Self.installedCategory ? derived.localInstalled : [], id: \.bundlePath) { app in
-                        LocalInstalledCard(app: app) { selectedLocalApp = app }
+                        LocalInstalledCard(app: app) {
+                            guard Date() >= suppressCardActionsUntil
+                            else { return }
+                            selectedLocalApp = app
+                        }
                     }
                 }
                 .padding(.horizontal, 16)
@@ -783,6 +817,8 @@ struct ContentView: View {
     /// an up-to-date installed app (or one without a download link) opens
     /// the detail sheet instead.
     private func install(_ entry: AppEntry) {
+        // Never install from a category swipe's touch-up.
+        guard Date() >= suppressCardActionsUntil else { return }
         // An in-flight download / ready file takes the tap first
         // (cancel / install), even for an up-to-date installed app.
         let phase = downloads.phase(for: entry.app.bundleIdentifier)

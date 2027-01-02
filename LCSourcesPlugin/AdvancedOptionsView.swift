@@ -64,29 +64,53 @@ struct AdvancedOptionsView: View {
                     Text(L10n.t("安装", "Install"))
                 }
                 if !state.hiddenBundleIDs.isEmpty {
+                    // Header mirrors history installs: title (count)
+                    // with chevron on the left, restore-all on the
+                    // right; rows stay plain name + id, no cards.
+                    // Collapsed by default, count only.
                     Section {
-                        DisclosureGroup(isExpanded: $hiddenExpanded) {
-                            Button(L10n.t("一键恢复全部", "Restore All")) {
+                        if hiddenExpanded {
+                            ForEach(state.hiddenBundleIDs.sorted(),
+                                    id: \.self) { id in
+                                HStack {
+                                    VStack(alignment: .leading) {
+                                        Text(state.hiddenAppNames[id] ?? id)
+                                        Text(id).font(.footnote)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Button(L10n.t("恢复", "Restore")) {
+                                        state.unhideApp(id)
+                                    }
+                                }
+                            }
+                        }
+                    } header: {
+                        HStack {
+                            Button {
+                                withAnimation {
+                                    hiddenExpanded.toggle()
+                                }
+                            } label: {
+                                HStack(spacing: 4) {
+                                    Text(L10n.t(
+                                        "已隐藏软件（\(state.hiddenBundleIDs.count)）",
+                                        "Hidden Apps (\(state.hiddenBundleIDs.count))"))
+                                    Image(systemName: hiddenExpanded
+                                          ? "chevron.down"
+                                          : "chevron.right")
+                                        .font(.caption2)
+                                }
+                            }
+                            .buttonStyle(.plain)
+                            Spacer()
+                            Button(L10n.t("一键恢复全部",
+                                          "Restore All")) {
                                 for id in state.hiddenBundleIDs.sorted() {
                                     state.unhideApp(id)
                                 }
                             }
-                        ForEach(state.hiddenBundleIDs.sorted(), id: \.self) { id in
-                            HStack {
-                                VStack(alignment: .leading) {
-                                    Text(state.hiddenAppNames[id] ?? id)
-                                    Text(id).font(.footnote)
-                                        .foregroundStyle(.secondary)
-                                }
-                                Spacer()
-                                Button(L10n.t("恢复", "Restore")) {
-                                    state.unhideApp(id)
-                                }
-                            }
-                        }
-                        } label: {
-                            Text(L10n.t("已隐藏软件（\(state.hiddenBundleIDs.count) 项）",
-                                        "Hidden Apps (\(state.hiddenBundleIDs.count))"))
+                            .font(.footnote)
                         }
                     }
                 }
