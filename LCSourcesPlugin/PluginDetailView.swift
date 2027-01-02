@@ -235,9 +235,14 @@ struct PluginDetailView: View {
                                     for: plugin) {
                     showingRestartHint = true
                 } else {
-                    alertMessage = L10n.t(
-                        "操作失败，文件未移动。",
-                        "Failed; no file was moved.")
+                    let conflicts = store.isDisabled(state)
+                        ? store.installedConflicts(of: plugin) : []
+                    alertMessage = conflicts.isEmpty
+                        ? L10n.t("操作失败，文件未移动。",
+                                 "Failed; no file was moved.")
+                        : L10n.t(
+                            "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能同时启用。请先停用或卸载对方。",
+                            "Conflicts with enabled \(conflicts.joined(separator: ", ")); they cannot be enabled together. Disable or uninstall the other plugin first.")
                 }
             }
         } message: {
@@ -254,9 +259,15 @@ struct PluginDetailView: View {
                 if store.restoreBackup(plugin) {
                     showingRestartHint = true
                 } else {
-                    alertMessage = L10n.t(
-                        "回退失败，当前文件未被替换。",
-                        "Restore failed; the current file was not replaced.")
+                    let conflicts = state == .notInstalled
+                        ? store.installedConflicts(of: plugin) : []
+                    alertMessage = conflicts.isEmpty
+                        ? L10n.t(
+                            "回退失败，当前文件未被替换。",
+                            "Restore failed; the current file was not replaced.")
+                        : L10n.t(
+                            "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能回退启用。请先停用或卸载对方。",
+                            "Conflicts with enabled \(conflicts.joined(separator: ", ")); cannot restore into the load directory. Disable or uninstall the other plugin first.")
                 }
             }
         } message: {
