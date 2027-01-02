@@ -11,7 +11,16 @@ struct AppDetailView: View {
     /// Live copy from AppState (same id), so installed status in this
     /// sheet updates when the post-install auto-refresh re-matches.
     private var currentEntry: AppEntry {
-        state.entries.first { $0.id == entry.id } ?? entry
+        state.entries.first { $0.id == entry.id }
+            ?? state.visibleAggregateHints.first { $0.id == entry.id }
+            ?? entry
+    }
+
+    /// Aggregate hint entry (not in `entries`): manual install
+    /// only, never silent; warn before installing.
+    private var isAggregateHint: Bool {
+        !state.entries.contains { $0.id == entry.id }
+            && state.aggregateEntries.contains { $0.id == entry.id }
     }
     @State private var copied = false
     @State private var showInstallFailure = false
@@ -33,6 +42,15 @@ struct AppDetailView: View {
                         }
                     if !infoChips.isEmpty {
                         chipsRow
+                    }
+                    if isAggregateHint {
+                        Text(L10n.t("聚合源提示 · 来源：\(currentEntry.sourceName)。仅提示、不计角标、不静默安装，可手动安装；同 Bundle ID 可能是他人修改版，请确认来源后再装。",
+                                    "Aggregate hint · Source: \(currentEntry.sourceName). Hint only: not in badge, never silently installed; manual install is available. The same Bundle ID may be someone else's modified build -- check the source before installing."))
+                            .font(.footnote).foregroundStyle(.orange)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .padding(12)
+                            .background(Color.orange.opacity(0.12),
+                                        in: RoundedRectangle(cornerRadius: 12))
                     }
                     installButtons
                     if !currentEntry.screenshotURLs.isEmpty {
