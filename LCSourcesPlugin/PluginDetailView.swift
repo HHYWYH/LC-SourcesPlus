@@ -92,8 +92,11 @@ struct PluginDetailView: View {
                         }
                         infoRow(L10n.t("安装位置", "Placement"),
                                 plugin.placementLabel)
-                        infoRow(L10n.t("生效方式", "Activation"),
-                                plugin.activationText)
+                        if !(plugin.placement == "uiaddons"
+                             && plugin.status == "active") {
+                            infoRow(L10n.t("生效方式", "Activation"),
+                                    plugin.activationText)
+                        }
                         infoRow(L10n.t("许可证", "License"),
                                 plugin.license
                                     ?? L10n.t("无许可证", "No license"))
@@ -440,8 +443,8 @@ struct PluginDetailView: View {
             warningRow(
                 icon: "eye.fill",
                 color: .secondary,
-                text: L10n.t("只展示：暂不支持一键导入，请到仓库手动安装。",
-                             "Display only: one-tap import is not supported yet; install manually from the repository."))
+                text: L10n.t("只展示：暂不支持一键导入，请到仓库手动安装。\(plugin.activationText)",
+                             "Display only: one-tap import is not supported yet; install manually from the repository. \(plugin.activationText)"))
         }
     }
 
