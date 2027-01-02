@@ -115,15 +115,6 @@ struct AppCard: View, Equatable {
                             .padding(.vertical, 5)
                             .background(Color.secondary.opacity(0.12), in: Capsule())
                     }
-                    if let stars {
-                        HStack(spacing: 3) {
-                            Image(systemName: "star.fill")
-                                .foregroundStyle(RepoStars.starColor)
-                            Text(RepoStars.format(stars))
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
                 }
             }
 
@@ -189,19 +180,27 @@ struct AppCard: View, Equatable {
 
     private var metaLine: some View {
         HStack(spacing: 4) {
-            if let category = entry.categoryName {
-                Text(category)
-                    .fontWeight(.semibold)
-                    .foregroundStyle(Color(red: 0.145, green: 0.569, blue: 1))
-                Text("· " + entry.metaText)
-                    .foregroundStyle(.secondary)
-            } else {
+            if !entry.metaText.isEmpty {
                 Text(entry.metaText)
                     .foregroundStyle(.secondary)
             }
+            if let stars {
+                if !entry.metaText.isEmpty {
+                    Text("·").foregroundStyle(.secondary)
+                }
+                HStack(spacing: 2) {
+                    Image(systemName: "star.fill")
+                        .foregroundStyle(RepoStars.starColor)
+                    Text(RepoStars.format(stars))
+                        .foregroundStyle(.secondary)
+                }
+            }
             if entry.sourceCount > 1 {
-                Text("· " + L10n.t("\(entry.sourceCount) 个源",
-                                   "\(entry.sourceCount) sources"))
+                if !entry.metaText.isEmpty || stars != nil {
+                    Text("·").foregroundStyle(.secondary)
+                }
+                Text(L10n.t("\(entry.sourceCount) 个源",
+                            "\(entry.sourceCount) sources"))
                     .foregroundStyle(.secondary)
             }
         }

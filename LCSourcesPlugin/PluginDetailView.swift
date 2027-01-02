@@ -390,9 +390,6 @@ struct PluginDetailView: View {
                 ? L10n.t("有源码", "Source available")
                 : L10n.t("无源码", "No source"), false),
         ]
-        if showStars, let count = plugin.stars ?? repoStars.stars[plugin.repo] {
-            chips.append(("★ " + RepoStars.format(count), false))
-        }
         return ScrollView(.horizontal, showsIndicators: false) {
             HStack(spacing: 8) {
                 ForEach(Array(chips.enumerated()), id: \.offset) { _, chip in

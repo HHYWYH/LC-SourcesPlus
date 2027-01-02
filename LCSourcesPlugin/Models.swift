@@ -477,8 +477,6 @@ struct AppEntry: Identifiable, Sendable, Equatable {
             metaParts.append("iOS \(minOS)+")
         }
         if let formattedSize = self.formattedSize { metaParts.append(formattedSize) }
-        if let formattedDate = self.formattedDate { metaParts.append(formattedDate) }
-        metaParts.append(sourceName)
         self.metaText = metaParts.joined(separator: " · ")
         self.latestReleaseDate = latest?.date
         self.latestSize = latest?.size

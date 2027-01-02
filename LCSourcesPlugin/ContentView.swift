@@ -434,7 +434,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (7)")
+            Text("v2.1.1 (8)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -703,11 +703,9 @@ struct ContentView: View {
                 LazyVStack(spacing: 12) {
                     ForEach(derived.filtered) { entry in
                         AppCard(entry: entry,
-                                stars: state.sortOrder == .stars
-                                    ? entry.resolvedStars(
+                                stars: entry.resolvedStars(
                                         cached: repoStars.stars,
-                                        sidecar: repoStars.sidecarStars)
-                                    : nil,
+                                        sidecar: repoStars.sidecarStars),
                                 showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),

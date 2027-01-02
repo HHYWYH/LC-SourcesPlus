@@ -47,16 +47,6 @@ struct PluginCard: View {
                         .padding(.vertical, 5)
                         .background(Color.secondary.opacity(0.12),
                                     in: Capsule())
-                    if showStars, let count = plugin.stars
-                        ?? repoStars.stars[plugin.repo] {
-                        HStack(spacing: 3) {
-                            Image(systemName: "star.fill")
-                                .foregroundStyle(RepoStars.starColor)
-                            Text(RepoStars.format(count))
-                        }
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
-                    }
                 }
                 .onAppear { repoStars.request(plugin.repo) }
             }
@@ -99,6 +89,16 @@ struct PluginCard: View {
                     if plugin.status == "display-only" {
                         Text("· " + L10n.t("只展示", "Display only"))
                             .foregroundStyle(.secondary)
+                    }
+                    if let count = plugin.stars
+                        ?? repoStars.stars[plugin.repo] {
+                        Text("·").foregroundStyle(.secondary)
+                        HStack(spacing: 2) {
+                            Image(systemName: "star.fill")
+                                .foregroundStyle(RepoStars.starColor)
+                            Text(RepoStars.format(count))
+                                .foregroundStyle(.secondary)
+                        }
                     }
                 }
                 .font(.caption)

@@ -59,11 +59,6 @@ struct AppDetailView: View {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     header
-                        .onAppear {
-                            if currentEntry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) == nil {
-                                repoStars.request(currentEntry.githubRepo)
-                            }
-                        }
                     if !infoChips.isEmpty {
                         chipsRow
                     }
@@ -265,10 +260,6 @@ struct AppDetailView: View {
         }
         if let date = currentEntry.formattedDate {
             chips.append((text: L10n.t("更新于 \(date)", "Updated \(date)"), isAccent: false))
-        }
-        if state.sortOrder == .stars,
-           let count = currentEntry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) {
-            chips.append((text: "★ " + RepoStars.format(count), isAccent: false))
         }
         return chips
     }

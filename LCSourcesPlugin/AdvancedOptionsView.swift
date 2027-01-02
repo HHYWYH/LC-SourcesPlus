@@ -10,6 +10,7 @@ struct AdvancedOptionsView: View {
     @ObservedObject private var pluginStore = PluginCatalogStore.shared
     @ObservedObject private var state = AppState.shared
     @State private var confirmingPluginImport = false
+    @State private var hiddenExpanded = false
     @State private var aggregateDetection =
         AppDefaults.store.bool(
             forKey: AppState.aggregateDetectionKey)
@@ -64,6 +65,12 @@ struct AdvancedOptionsView: View {
                 }
                 if !state.hiddenBundleIDs.isEmpty {
                     Section {
+                        DisclosureGroup(isExpanded: $hiddenExpanded) {
+                            Button(L10n.t("一键恢复全部", "Restore All")) {
+                                for id in state.hiddenBundleIDs.sorted() {
+                                    state.unhideApp(id)
+                                }
+                            }
                         ForEach(state.hiddenBundleIDs.sorted(), id: \.self) { id in
                             HStack {
                                 VStack(alignment: .leading) {
@@ -77,8 +84,10 @@ struct AdvancedOptionsView: View {
                                 }
                             }
                         }
-                    } header: {
-                        Text(L10n.t("已隐藏软件", "Hidden Apps"))
+                        } label: {
+                            Text(L10n.t("已隐藏软件（\(state.hiddenBundleIDs.count) 项）",
+                                        "Hidden Apps (\(state.hiddenBundleIDs.count))"))
+                        }
                     }
                 }
             }
