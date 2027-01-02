@@ -13,9 +13,9 @@
 // Version markers (LC-Dylib-Catalog convention): used C strings so
 // the literals survive dead-strip/optimization and stay scannable.
 __attribute__((used, visibility("default")))
-const char *const LCSourcesPlusVersionMarker = "LCPluginVersion=2.1.0";
+const char *const LCSourcesPlusVersionMarker = "LCPluginVersion=2.1.1";
 __attribute__((used, visibility("default")))
-const char *const LCSourcesPlusBuildMarker = "LCPluginBuild=24";
+const char *const LCSourcesPlusBuildMarker = "LCPluginBuild=0";
 
 extern UIViewController *LCSourcesPlusAddOnTabViewController(void);
 extern void LCSourcesPlusStart(void);
