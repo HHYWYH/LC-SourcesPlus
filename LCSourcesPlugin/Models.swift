@@ -501,7 +501,7 @@ struct AppEntry: Identifiable, Sendable, Equatable {
         updateInfo != nil && originMatch != .other
     }
 
-    /// Latest version released within the last 7 days.
+    /// Latest version released within the last 3 days.
     func isNewRelease(now: Date = Date()) -> Bool {
         Self.isNewRelease(date: latestReleaseDate, now: now)
     }
@@ -509,7 +509,7 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     static func isNewRelease(date: Date?, now: Date) -> Bool {
         guard let date else { return false }
         let age = now.timeIntervalSince(date)
-        return age >= -86_400 && age <= 7 * 86_400
+        return age >= -86_400 && age <= 3 * 86_400
     }
 
     func downloadURL(for version: AppVersion) -> URL? {

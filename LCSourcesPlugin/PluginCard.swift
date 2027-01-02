@@ -86,10 +86,6 @@ struct PluginCard: View {
                         .fontWeight(.semibold)
                         .foregroundStyle(Color(red: 0.145, green: 0.569,
                                                blue: 1))
-                    if plugin.status == "display-only" {
-                        Text("· " + L10n.t("只展示", "Display only"))
-                            .foregroundStyle(.secondary)
-                    }
                     if let count = plugin.stars
                         ?? repoStars.stars[plugin.repo] {
                         Text("·").foregroundStyle(.secondary)
