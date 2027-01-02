@@ -4,7 +4,14 @@ import Foundation
 /// import / uninstall (PluginImport.swift), update badge count.
 struct CatalogPlugin: Identifiable, Equatable {
     let id: String
-    let name: String
+    let nameZh: String?
+    let nameEn: String?
+
+    /// Localized display name; catalog name may be a plain
+    /// string (old) or {zh, en} (current).
+    var name: String {
+        L10n.t(nameZh ?? nameEn ?? id, nameEn ?? nameZh ?? id)
+    }
     let author: String
     let repo: String
     let descriptionZh: String?
@@ -109,7 +116,7 @@ enum PluginVersionMarker {
     // Sources+ embeds its own markers; keep in sync with
     // project.yml (validate.py checks).
     static let embeddedVersion = "LCPluginVersion=2.1.0"
-    static let embeddedBuild = "LCPluginBuild=21"
+    static let embeddedBuild = "LCPluginBuild=22"
 
     static func read(at url: URL) -> (version: String, build: String?)? {
         guard let data = try? Data(contentsOf: url,

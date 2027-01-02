@@ -482,7 +482,6 @@ final class PluginCatalogStore: ObservableObject {
         }
         return rawPlugins.compactMap { raw in
             guard let id = raw["id"] as? String, !id.isEmpty,
-                  let name = raw["name"] as? String, !name.isEmpty,
                   let author = raw["author"] as? String,
                   let repo = raw["repo"] as? String,
                   let placement = raw["placement"] as? String,
@@ -494,12 +493,19 @@ final class PluginCatalogStore: ObservableObject {
                   !version.isEmpty else {
                 return nil
             }
+            let nameDict = raw["name"] as? [String: Any]
+            let nameZh = (nameDict?["zh"] as? String) ?? (raw["name"] as? String)
+            let nameEn = (nameDict?["en"] as? String) ?? (raw["name"] as? String)
+            guard !(nameZh ?? "").isEmpty || !(nameEn ?? "").isEmpty else {
+                return nil
+            }
             let description = raw["description"] as? [String: Any]
             let uuids = (approved["uuids"] as? [String: Any])?
                 .values.compactMap { $0 as? String } ?? []
             return CatalogPlugin(
                 id: id,
-                name: name,
+                nameZh: nameZh,
+                nameEn: nameEn,
                 author: author,
                 repo: repo,
                 descriptionZh: description?["zh"] as? String,
