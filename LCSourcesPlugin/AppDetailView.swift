@@ -10,32 +10,8 @@ struct AppDetailView: View {
 
     /// Live copy from AppState (same id), so installed status in this
     /// sheet updates when the post-install auto-refresh re-matches.
-    @State private var selectedSourceEntryID: String?
-
-    /// Same bundle ID in other enabled sources (highest version
-    /// first); empty for aggregate hints / single-source apps.
-    private var sourceSiblings: [AppEntry] {
-        let bundleID = BundleID.normalized(entry.app.bundleIdentifier)
-        let siblings = state.entries.filter {
-            BundleID.normalized($0.app.bundleIdentifier) == bundleID
-        }
-        guard siblings.count > 1 else { return [] }
-        return siblings.sorted {
-            VersionComparator.compare(
-                VersionComparator.comparable($0.latestVersion?.version ?? ""),
-                VersionComparator.comparable($1.latestVersion?.version ?? ""))
-                == .orderedDescending
-        }
-    }
-
     private var currentEntry: AppEntry {
-        if let selectedSourceEntryID,
-           let selected = state.entries.first(where: {
-               $0.id == selectedSourceEntryID
-           }) {
-            return selected
-        }
-        return state.entries.first { $0.id == entry.id }
+        state.entries.first { $0.id == entry.id }
             ?? state.aggregateEntries.first { $0.id == entry.id }
             ?? entry
     }
@@ -70,9 +46,6 @@ struct AppDetailView: View {
                             .padding(12)
                             .background(Color.orange.opacity(0.12),
                                         in: RoundedRectangle(cornerRadius: 12))
-                    }
-                    if !sourceSiblings.isEmpty {
-                        sourceSwitcher
                     }
                     installButtons
                     if !currentEntry.screenshotURLs.isEmpty {
@@ -173,45 +146,6 @@ struct AppDetailView: View {
             }
     }
 
-    /// Pick which enabled source to install from; the list card
-    /// defaults to the highest version across sources.
-    private var sourceSwitcher: some View {
-        section(L10n.t("来源（\(sourceSiblings.count)）",
-                       "Sources (\(sourceSiblings.count))")) {
-            VStack(spacing: 0) {
-                ForEach(sourceSiblings) { sibling in
-                    Button {
-                        selectedSourceEntryID = sibling.id
-                    } label: {
-                        HStack {
-                            Text(sibling.sourceName)
-                                .foregroundStyle(.primary)
-                            Spacer()
-                            if let version = sibling.latestVersion {
-                                Text("v\(version.version)")
-                                    .foregroundStyle(.secondary)
-                            }
-                            Image(systemName: sibling.id == currentEntry.id
-                                  ? "checkmark.circle.fill" : "circle")
-                                .foregroundStyle(sibling.id == currentEntry.id
-                                    ? Color(red: 0.145, green: 0.569, blue: 1)
-                                    : Color.secondary.opacity(0.4))
-                        }
-                        .padding(.horizontal, 14)
-                        .padding(.vertical, 10)
-                        .contentShape(Rectangle())
-                    }
-                    .buttonStyle(.plain)
-                    if sibling.id != sourceSiblings.last?.id {
-                        Divider().padding(.leading, 14)
-                    }
-                }
-            }
-            .background(Color(.secondarySystemGroupedBackground),
-                        in: RoundedRectangle(cornerRadius: 16))
-        }
-    }
-
     private var header: some View {
         HStack(alignment: .top, spacing: 16) {
             AppIcon(url: currentEntry.iconURL, size: 88)
@@ -304,7 +238,9 @@ struct AppDetailView: View {
                                 state.noteInstallLaunched(
                                     bundleIdentifier: currentEntry.app.bundleIdentifier,
                                     expectedVersion: currentEntry.latestVersion?.version,
-                                    expectedBuildVersion: currentEntry.latestVersion?.buildVersion)
+                                    expectedBuildVersion: currentEntry.latestVersion?.buildVersion,
+                                    originSource: currentEntry.sourceURL.absoluteString,
+                                    originRepo: currentEntry.githubRepo)
                             },
                             onFailure: { showInstallFailure = true })
                     }
@@ -462,7 +398,9 @@ struct AppDetailView: View {
                     state.noteInstallLaunched(
                         bundleIdentifier: currentEntry.app.bundleIdentifier,
                         expectedVersion: currentEntry.latestVersion?.version,
-                        expectedBuildVersion: currentEntry.latestVersion?.buildVersion)
+                        expectedBuildVersion: currentEntry.latestVersion?.buildVersion,
+                        originSource: currentEntry.sourceURL.absoluteString,
+                        originRepo: currentEntry.githubRepo)
                     shareItem = ShareItem(url: destination)
                 }
             } catch {
@@ -638,7 +576,9 @@ struct AppDetailView: View {
                     bundleIdentifier: currentEntry.app.bundleIdentifier,
                     expectedVersion: version.version,
                     expectedBuildVersion: version.buildVersion,
-                    exactVersionMatch: true)
+                    exactVersionMatch: true,
+                    originSource: currentEntry.sourceURL.absoluteString,
+                    originRepo: currentEntry.githubRepo)
             },
             onFailure: { showInstallFailure = true })
     }

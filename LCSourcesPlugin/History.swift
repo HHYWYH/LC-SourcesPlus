@@ -77,6 +77,10 @@ struct HistoryBackup: Codable {
     var p: Bool?
     /// Hidden apps: [bundleID, name]. Optional for old backups.
     var h: [[String]]?
+    /// Install origins: [bundleID, sourceURL, repo, version, build].
+    /// Optional for old backups; without it every installed app is
+    /// origin-unknown after a device change.
+    var o: [[String]]?
 }
 
 // MARK: - History store
@@ -426,7 +430,8 @@ final class HistoryStore: ObservableObject {
             a: apps.map { [$0.bundleIdentifier, $0.name, $0.version,
                            $0.sourceURL, $0.downloadURL] },
             p: PluginCatalogStore.shared.pluginSourceEnabled,
-            h: AppState.shared.hiddenBackupRows)
+            h: AppState.shared.hiddenBackupRows,
+            o: AppState.shared.originBackupRows)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         return (try? encoder.encode(backup)) ?? Data()
@@ -463,6 +468,9 @@ final class HistoryStore: ObservableObject {
         }
         if let hidden = backup.h {
             AppState.shared.importHidden(hidden)
+        }
+        if let origins = backup.o {
+            AppState.shared.importOrigins(origins)
         }
         if let pluginSourceEnabled = backup.p {
             PluginCatalogStore.shared
@@ -586,7 +594,11 @@ final class HistoryStore: ObservableObject {
                         handedOffAt = Date()
                         state.noteInstallLaunched(
                             bundleIdentifier: record.bundleIdentifier,
-                            expectedVersion: expectedVersion)
+                            expectedVersion: expectedVersion,
+                            originSource: record.sourceURL.isEmpty
+                                ? nil : record.sourceURL,
+                            originRepo: AppEntry.githubRepo(
+                                from: record.downloadURL))
                     },
                     onFailure: { [weak self] in
                         Task { @MainActor in self?.launchFailed = true }

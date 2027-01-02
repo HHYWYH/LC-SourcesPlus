@@ -351,9 +351,10 @@ struct AppEntry: Identifiable, Sendable, Equatable {
     }
     /// Set by AppState from persisted user preferences.
     var isFavorite = false
-    /// Distinct enabled sources listing this bundle ID (set by
-    /// list merging; 1 = only this source).
-    var sourceCount = 1
+    /// Whether this entry's source matches the recorded install
+    /// origin. `.other` updates show on the card only: no badge,
+    /// no only-updates list, no silent install.
+    var originMatch: OriginMatch = .unknown
     /// True when the user ignored the currently offered update version.
     var updateIgnored = false
 
@@ -489,6 +490,12 @@ struct AppEntry: Identifiable, Sendable, Equatable {
         updateIgnored ? nil : rawUpdateInfo
     }
 
+    /// Counts toward badge / only-updates / pinning. A non-matching
+    /// source's update still shows on its card (with source label).
+    var countsAsUpdate: Bool {
+        updateInfo != nil && originMatch != .other
+    }
+
     /// Latest version released within the last 7 days.
     func isNewRelease(now: Date = Date()) -> Bool {
         Self.isNewRelease(date: latestReleaseDate, now: now)
@@ -600,13 +607,53 @@ struct AppEntry: Identifiable, Sendable, Equatable {
             && lhs.downloadURL == rhs.downloadURL
             && lhs.categoryName == rhs.categoryName
             && lhs.sourceName == rhs.sourceName
-            && lhs.sourceCount == rhs.sourceCount
+            && lhs.originMatch == rhs.originMatch
             && lhs.rawUpdateInfo == rhs.rawUpdateInfo
             && lhs.showsNewBadge == rhs.showsNewBadge
             && lhs.metaText == rhs.metaText
             && lhs.shortDescription == rhs.shortDescription
             && lhs.introduction == rhs.introduction
             && lhs.latestReleaseNotes == rhs.latestReleaseNotes
+    }
+}
+
+/// Where the installed copy came from, recorded only after a scan
+/// confirms an install launched from here landed. The scanned
+/// version/build are stored (not the source's spelling): if a later
+/// scan disagrees, the copy was replaced externally and the origin
+/// no longer applies. Developer name never participates in matching.
+struct InstallOrigin: Codable, Equatable, Sendable {
+    var source: String            // normalized source URL
+    var repo: String?
+    var installedVersion: String  // scanned
+    var installedBuild: String?
+}
+
+enum OriginMatch: Equatable, Sendable {
+    case same, other, unknown
+
+    static func match(_ record: InstallOrigin?, source: String,
+                      repo: String?, version: String?,
+                      build: String?) -> OriginMatch {
+        guard let record, let version,
+              record.installedVersion == version,
+              record.installedBuild == build else { return .unknown }
+        guard record.source == source else { return .other }
+        if let old = record.repo, old.lowercased() != repo?.lowercased() {
+            return .other
+        }
+        return .same
+    }
+
+    /// Silent overwrite only for the same origin, or when the
+    /// origin is unknown and a single enabled source lists the app.
+    static func allowsSilent(_ match: OriginMatch,
+                             sourceCount: Int) -> Bool {
+        switch match {
+        case .same: return true
+        case .other: return false
+        case .unknown: return sourceCount == 1
+        }
     }
 }
 
@@ -621,15 +668,22 @@ struct PendingInstall: Sendable, Equatable {
     /// True when installing a specific (e.g. older) version: only an
     /// exact version/build match counts as completion.
     var exactVersionMatch = false
+    /// Origin of this install attempt, written to the origin record
+    /// only after a scan confirms the install landed.
+    var originSource: String?
+    var originRepo: String?
 
     init(bundleIdentifier: String, expectedVersion: String?,
          expectedBuildVersion: String? = nil, exactVersionMatch: Bool = false,
-         launchedAt: Date = Date()) {
+         launchedAt: Date = Date(), originSource: String? = nil,
+         originRepo: String? = nil) {
         self.bundleIdentifier = BundleID.normalized(bundleIdentifier)
         self.expectedVersion = expectedVersion
         self.expectedBuildVersion = expectedBuildVersion
         self.exactVersionMatch = exactVersionMatch
         self.launchedAt = launchedAt
+        self.originSource = originSource
+        self.originRepo = originRepo
     }
 
     /// True once a matching install exists at (or beyond) the expected
@@ -687,8 +741,8 @@ enum EntrySorting {
                        sidecar: [String: Int] = [:]) -> [AppEntry] {
         let byOrder = sortedByOrder(entries, order: order, stars: stars,
                                     sidecar: sidecar)
-        return byOrder.filter { $0.updateInfo != nil }
-            + byOrder.filter { $0.updateInfo == nil }
+        return byOrder.filter(\.countsAsUpdate)
+            + byOrder.filter { !$0.countsAsUpdate }
     }
 
     private static func sortedByOrder(_ entries: [AppEntry],

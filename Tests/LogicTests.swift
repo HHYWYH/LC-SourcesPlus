@@ -124,4 +124,31 @@ final class LogicTests: XCTestCase {
         XCTAssertTrue(
             PluginCatalogStore.isSafeDataPath("SomePlugin"))
     }
+
+    func testInstallOriginMatch() {
+        let record = InstallOrigin(source: "https://a.example/s.json",
+                                   repo: "me/app",
+                                   installedVersion: "1.0",
+                                   installedBuild: "5")
+        XCTAssertEqual(OriginMatch.match(
+            record, source: "https://a.example/s.json", repo: "me/app",
+            version: "1.0", build: "5"), .same)
+        XCTAssertEqual(OriginMatch.match(
+            record, source: "https://b.example/s.json", repo: "me/app",
+            version: "1.0", build: "5"), .other)
+        XCTAssertEqual(OriginMatch.match(
+            record, source: "https://a.example/s.json", repo: "other/app",
+            version: "1.0", build: "5"), .other)
+        // External replacement: scanned version moved on.
+        XCTAssertEqual(OriginMatch.match(
+            record, source: "https://a.example/s.json", repo: "me/app",
+            version: "1.1", build: "5"), .unknown)
+        XCTAssertEqual(OriginMatch.match(
+            nil, source: "https://a.example/s.json", repo: nil,
+            version: "1.0", build: nil), .unknown)
+        XCTAssertTrue(OriginMatch.allowsSilent(.same, sourceCount: 3))
+        XCTAssertFalse(OriginMatch.allowsSilent(.other, sourceCount: 1))
+        XCTAssertTrue(OriginMatch.allowsSilent(.unknown, sourceCount: 1))
+        XCTAssertFalse(OriginMatch.allowsSilent(.unknown, sourceCount: 2))
+    }
 }

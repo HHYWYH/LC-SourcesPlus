@@ -73,11 +73,26 @@ final class SilentInstall {
         showCover(appName: entry?.app.name, iconURL: entry?.iconURL)
         // Arm only for the latest version of a real update, so an
         // older version row can never downgrade silently.
-        guard AppState.shared.entries.contains(where: {
+        guard let target = AppState.shared.entries.first(where: {
             $0.app.bundleIdentifier.lowercased() == bundleID.lowercased()
                 && $0.downloadURL == url
                 && ($0.updateInfo != nil || !$0.isInstalled)
         }) else { hideCover(); return }
+        // Origin guard: a silent overwrite must come from the same
+        // source the installed copy came from (same bundle ID may
+        // be another author's modified build). Unknown origin is
+        // allowed only when one enabled source lists the app;
+        // otherwise the official replace prompt stays. New
+        // installs overwrite nothing and keep the return-to-tab.
+        if target.isInstalled {
+            let sourceCount = Set(AppState.shared.entries.filter {
+                $0.app.bundleIdentifier.lowercased()
+                    == bundleID.lowercased()
+            }.map { SourceURLNormalizer.normalized($0.sourceURL) }).count
+            guard OriginMatch.allowsSilent(target.originMatch,
+                                           sourceCount: sourceCount)
+            else { hideCover(); return }
+        }
         // Count every copy, visible and hidden.
         let copies = Self.allModels().filter {
             Self.bundleIdentifier(of: $0)?.lowercased() == bundleID.lowercased()

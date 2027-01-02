@@ -108,6 +108,7 @@ final class AppState: ObservableObject {
     private static let ignoredVersionsKey = "IgnoredUpdateVersions"
     private static let hiddenAppsKey = "HiddenBundleIDs"
     private static let hiddenNamesKey = "HiddenAppNames"
+    private static let installOriginsKey = "InstallOriginsV1"
 
     @Published private(set) var sortOrder: EntrySortOrder
     @Published private(set) var favoriteBundleIDs: Set<String>
@@ -117,6 +118,8 @@ final class AppState: ObservableObject {
     /// installed ones stay visible.
     @Published private(set) var hiddenBundleIDs: Set<String>
     @Published private(set) var hiddenAppNames: [String: String]
+    /// Install origin per normalized bundle ID (see InstallOrigin).
+    private(set) var installOrigins: [String: InstallOrigin] = [:]
 
     private init() {
         sortOrder = EntrySortOrder(
@@ -130,6 +133,46 @@ final class AppState: ObservableObject {
             AppDefaults.store.stringArray(forKey: Self.hiddenAppsKey) ?? [])
         hiddenAppNames = AppDefaults.store
             .dictionary(forKey: Self.hiddenNamesKey) as? [String: String] ?? [:]
+        if let data = AppDefaults.store.data(
+            forKey: Self.installOriginsKey) {
+            installOrigins = (try? JSONDecoder().decode(
+                [String: InstallOrigin].self, from: data)) ?? [:]
+        }
+    }
+
+    private func persistOrigins() {
+        if let data = try? JSONEncoder().encode(installOrigins) {
+            AppDefaults.store.set(data, forKey: Self.installOriginsKey)
+        }
+    }
+
+    func originMatch(for entry: AppEntry) -> OriginMatch {
+        OriginMatch.match(
+            installOrigins[BundleID.normalized(entry.app.bundleIdentifier)],
+            source: SourceURLNormalizer.normalized(entry.sourceURL),
+            repo: entry.githubRepo,
+            version: entry.installed?.version,
+            build: entry.installed?.buildVersion)
+    }
+
+    var originBackupRows: [[String]] {
+        installOrigins.sorted { $0.key < $1.key }.map {
+            [$0.key, $0.value.source, $0.value.repo ?? "",
+             $0.value.installedVersion, $0.value.installedBuild ?? ""]
+        }
+    }
+
+    func importOrigins(_ rows: [[String]]) {
+        for row in rows where row.count >= 4 {
+            installOrigins[BundleID.normalized(row[0])] = InstallOrigin(
+                source: SourceURLNormalizer.normalized(row[1]),
+                repo: row[2].isEmpty ? nil : row[2],
+                installedVersion: row[3],
+                installedBuild: row.count > 4 && !row[4].isEmpty
+                    ? row[4] : nil)
+        }
+        persistOrigins()
+        applyEntryPreferences()
     }
 
     func setSortOrder(_ order: EntrySortOrder) {
@@ -156,6 +199,13 @@ final class AppState: ObservableObject {
         })
     }
 
+    func unhideAllApps() {
+        hiddenBundleIDs.removeAll()
+        hiddenAppNames.removeAll()
+        persistHidden()
+        Task { await load() }
+    }
+
     func unhideApp(_ id: String) {
         hiddenBundleIDs.remove(id)
         hiddenAppNames[id] = nil
@@ -171,6 +221,8 @@ final class AppState: ObservableObject {
             if row.count >= 2, !row[1].isEmpty { hiddenAppNames[id] = row[1] }
         }
         persistHidden()
+        // Filter immediately instead of waiting for the next load.
+        Task { await load() }
     }
 
     var hiddenBackupRows: [[String]] {
@@ -185,10 +237,22 @@ final class AppState: ObservableObject {
 
     /// Ignore the update version currently offered for this entry.
     func ignoreUpdate(_ entry: AppEntry) {
-        guard let latest = entry.latestVersion else { return }
-        ignoredVersions.insert(IgnoredVersions.key(
-            bundleIdentifier: entry.app.bundleIdentifier,
-            version: latest.version, buildVersion: latest.buildVersion))
+        // Ignore every enabled source's current version for this
+        // app, not just the tapped card's: a slightly lower version
+        // from another source must not keep the badge alive. A
+        // future higher release prompts again.
+        let id = BundleID.normalized(entry.app.bundleIdentifier)
+        var targets = entries.filter {
+            BundleID.normalized($0.app.bundleIdentifier) == id
+                && $0.rawUpdateInfo != nil
+        }
+        if targets.isEmpty { targets = [entry] }
+        for target in targets {
+            guard let latest = target.latestVersion else { continue }
+            ignoredVersions.insert(IgnoredVersions.key(
+                bundleIdentifier: target.app.bundleIdentifier,
+                version: latest.version, buildVersion: latest.buildVersion))
+        }
         AppDefaults.store.set(Array(ignoredVersions).sorted(),
                                   forKey: Self.ignoredVersionsKey)
         applyEntryPreferences()
@@ -220,10 +284,18 @@ final class AppState: ObservableObject {
     }
 
     func unignoreUpdate(_ entry: AppEntry) {
-        guard let latest = entry.latestVersion else { return }
-        ignoredVersions.remove(IgnoredVersions.key(
-            bundleIdentifier: entry.app.bundleIdentifier,
-            version: latest.version, buildVersion: latest.buildVersion))
+        // Same scope as ignoreUpdate: every source's current version.
+        let id = BundleID.normalized(entry.app.bundleIdentifier)
+        var targets = entries.filter {
+            BundleID.normalized($0.app.bundleIdentifier) == id
+        }
+        if targets.isEmpty { targets = [entry] }
+        for target in targets {
+            guard let latest = target.latestVersion else { continue }
+            ignoredVersions.remove(IgnoredVersions.key(
+                bundleIdentifier: target.app.bundleIdentifier,
+                version: latest.version, buildVersion: latest.buildVersion))
+        }
         AppDefaults.store.set(Array(ignoredVersions).sorted(),
                                   forKey: Self.ignoredVersionsKey)
         applyEntryPreferences()
@@ -244,6 +316,7 @@ final class AppState: ObservableObject {
             } else {
                 entry.updateIgnored = false
             }
+            entry.originMatch = originMatch(for: entry)
             return entry
         }
         assignEntries(stamped) // no-ops when identical
@@ -270,8 +343,9 @@ final class AppState: ObservableObject {
         guard newEntries != entries else { return }
         entries = newEntries
         // Same app in multiple sources counts once.
+        // Non-matching-source updates prompt on their card only.
         updateCount = Set(newEntries.compactMap {
-            $0.updateInfo != nil ? $0.app.bundleIdentifier.lowercased() : nil
+            $0.countsAsUpdate ? $0.app.bundleIdentifier.lowercased() : nil
         }).count
     }
 
@@ -289,7 +363,8 @@ final class AppState: ObservableObject {
         slots: [SourceService.FetchedSource?], slotErrors: [String?],
         installedApps: [InstalledApp],
         favorites: Set<String>, ignored: Set<String>,
-        hidden: Set<String> = []) -> BuiltList {
+        hidden: Set<String> = [],
+        origins: [String: InstallOrigin] = [:]) -> BuiltList {
         let installedByID = InstalledAppMatching.index(installedApps)
         var newEntries: [AppEntry] = []
         var names: [String] = []
@@ -320,9 +395,44 @@ final class AppState: ObservableObject {
                         version: latest.version,
                         buildVersion: latest.buildVersion)
                 }
+                entry.originMatch = OriginMatch.match(
+                    origins[BundleID.normalized(app.bundleIdentifier)],
+                    source: SourceURLNormalizer.normalized(fetched.url),
+                    repo: entry.githubRepo,
+                    version: matched?.version,
+                    build: matched?.buildVersion)
                 newEntries.append(entry)
             }
         }
+        // One card per bundle ID + source: a source listing the
+        // same app twice keeps its highest version only. The same
+        // app in different sources stays separate cards.
+        var deduped: [AppEntry] = []
+        var indexByKey: [String: Int] = [:]
+        for entry in newEntries {
+            let key = BundleID.normalized(entry.app.bundleIdentifier)
+                + "|" + SourceURLNormalizer.normalized(entry.sourceURL)
+            if let index = indexByKey[key] {
+                let existing = deduped[index]
+                let order = VersionComparator.compare(
+                    VersionComparator.comparable(
+                        entry.latestVersion?.version ?? ""),
+                    VersionComparator.comparable(
+                        existing.latestVersion?.version ?? ""))
+                if order == .orderedDescending
+                    || (order == .orderedSame
+                        && VersionComparator.compareBuild(
+                            entry.latestVersion?.buildVersion,
+                            existing.latestVersion?.buildVersion)
+                            == .orderedDescending) {
+                    deduped[index] = entry
+                }
+            } else {
+                indexByKey[key] = deduped.count
+                deduped.append(entry)
+            }
+        }
+        newEntries = deduped
         // Learn aliases for unmatched entries whose name and latest
         // version exactly match an installed app (wrong source ID).
         for i in newEntries.indices where newEntries[i].installed == nil {
@@ -363,11 +473,12 @@ final class AppState: ObservableObject {
         let favorites = favoriteBundleIDs
         let ignored = ignoredVersions
         let hidden = hiddenBundleIDs
+        let origins = installOrigins
         let built = await Task.detached(priority: .userInitiated) {
             Self.buildEntries(slots: slots, slotErrors: slotErrors,
                               installedApps: installed,
                               favorites: favorites, ignored: ignored,
-                              hidden: hidden)
+                              hidden: hidden, origins: origins)
         }.value
         publishBuilt(built)
     }
@@ -430,6 +541,7 @@ final class AppState: ObservableObject {
             let favorites = favoriteBundleIDs
             let ignored = ignoredVersions
             let hidden = hiddenBundleIDs
+            let origins = installOrigins
             instant = await Task.detached(priority: .userInitiated) {
                 () -> InstantSnapshot? in
                 let rawURLs = AppDefaults.store
@@ -444,7 +556,8 @@ final class AppState: ObservableObject {
                     slots: slots,
                     slotErrors: Array(repeating: nil, count: urls.count),
                     installedApps: installed,
-                    favorites: favorites, ignored: ignored, hidden: hidden)
+                    favorites: favorites, ignored: ignored, hidden: hidden,
+                    origins: origins)
                 return InstantSnapshot(urls: urls, slots: slots, built: built)
             }.value
             if let instant {
@@ -638,12 +751,14 @@ final class AppState: ObservableObject {
         let favorites = favoriteBundleIDs
         let ignored = ignoredVersions
         let hidden = hiddenBundleIDs
+        let origins = installOrigins
         let built = await Task.detached(priority: .utility) {
             Self.buildEntries(
                 slots: slots,
                 slotErrors: Array(repeating: nil, count: slots.count),
                 installedApps: installed,
-                favorites: favorites, ignored: ignored, hidden: hidden)
+                favorites: favorites, ignored: ignored, hidden: hidden,
+                origins: origins)
         }.value
         var bestByID: [String: AppEntry] = [:]
         for entry in built.entries where entry.isInstalled
@@ -692,6 +807,7 @@ final class AppState: ObservableObject {
     private func rematchEntries() async {
         let current = entries
         let installed = installedApps
+        let origins = installOrigins
         let rematched = await Task.detached(priority: .userInitiated) {
             () -> [AppEntry] in
             let installedByID = InstalledAppMatching.index(installed)
@@ -700,6 +816,13 @@ final class AppState: ObservableObject {
                 entry.installed = InstalledAppMatching.match(
                     sourceBundleIdentifier: entry.app.bundleIdentifier,
                     in: installedByID)
+                entry.originMatch = OriginMatch.match(
+                    origins[BundleID.normalized(
+                        entry.app.bundleIdentifier)],
+                    source: SourceURLNormalizer.normalized(entry.sourceURL),
+                    repo: entry.githubRepo,
+                    version: entry.installed?.version,
+                    build: entry.installed?.buildVersion)
                 return entry
             }
         }.value
@@ -729,12 +852,15 @@ final class AppState: ObservableObject {
     func noteInstallLaunched(bundleIdentifier: String,
                              expectedVersion: String?,
                              expectedBuildVersion: String? = nil,
-                             exactVersionMatch: Bool = false) {
+                             exactVersionMatch: Bool = false,
+                             originSource: String? = nil,
+                             originRepo: String? = nil) {
         pendingInstall = PendingInstall(
             bundleIdentifier: bundleIdentifier,
             expectedVersion: expectedVersion,
             expectedBuildVersion: expectedBuildVersion,
-            exactVersionMatch: exactVersionMatch)
+            exactVersionMatch: exactVersionMatch,
+            originSource: originSource, originRepo: originRepo)
         startPendingPolling(delays: [1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 2, 3, 5, 10, 15, 15])
     }
 
@@ -780,6 +906,20 @@ final class AppState: ObservableObject {
                 && $0.isInstalled && $0.updateInfo == nil
         }
         if pendingInstall.isSatisfied(by: installed) || entrySettled {
+            // Scan confirmed the install landed: only now record
+            // its origin, with the scanned version/build. Taps,
+            // cancels and failures never write it.
+            if let source = pendingInstall.originSource,
+               let installed, let version = installed.version {
+                installOrigins[pendingInstall.bundleIdentifier] =
+                    InstallOrigin(
+                        source: SourceURLNormalizer.normalized(source),
+                        repo: pendingInstall.originRepo,
+                        installedVersion: version,
+                        installedBuild: installed.buildVersion)
+                persistOrigins()
+                applyEntryPreferences()
+            }
             DownloadManager.shared.clearReady(
                 pendingInstall.bundleIdentifier)
             self.pendingInstall = nil

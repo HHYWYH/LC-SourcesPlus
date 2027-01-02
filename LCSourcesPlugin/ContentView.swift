@@ -56,59 +56,43 @@ struct ContentView: View {
         base.reserveCapacity(state.entries.count)
         let query = searchText.lowercased()
         var installedIDs: Set<String> = []
-        var favoriteIDs: Set<String> = []
-        var countedCategory: Set<String> = []
-        var baseIDs: Set<String> = []
         for entry in state.entries {
-            if onlyUpdates && entry.updateInfo == nil { continue }
+            if onlyUpdates && !entry.countsAsUpdate { continue }
             if let selectedSource, entry.sourceName != selectedSource { continue }
             if !query.isEmpty && !entry.searchHaystack.contains(query) { continue }
             base.append(entry)
             let bundleID = BundleID.normalized(entry.app.bundleIdentifier)
-            baseIDs.insert(bundleID)
-            // Same app in multiple sources counts once.
+            // Installed apps count once; other counts are per card
+            // (the same app in two sources is two cards now).
             if entry.isInstalled,
                installedIDs.insert(bundleID).inserted {
                 derived.installedCount += 1
             }
-            if entry.isFavorite, favoriteIDs.insert(bundleID).inserted {
-                derived.favoritesCount += 1
-            }
-            if let category = entry.categoryName,
-               countedCategory.insert(category + "|" + bundleID).inserted {
+            if entry.isFavorite { derived.favoritesCount += 1 }
+            if let category = entry.categoryName {
                 counts[category, default: 0] += 1
             }
         }
-        derived.baseCount = baseIDs.count
+        derived.baseCount = base.count
         derived.categoryCounts = counts
             .map { (name: $0.key, count: $0.value) }
             .sorted {
                 if $0.count != $1.count { return $0.count > $1.count }
                 return $0.name < $1.name
             }
-        // Source count spans all enabled sources, unaffected by
-        // search / only-updates / category filtering (a single
-        // selected source naturally yields 1).
-        var sourceURLsByID: [String: Set<String>] = [:]
-        for entry in state.entries {
-            if let selectedSource, entry.sourceName != selectedSource { continue }
-            sourceURLsByID[BundleID.normalized(entry.app.bundleIdentifier),
-                           default: []].insert(entry.sourceURL.absoluteString)
-        }
-        let sourceCounts = sourceURLsByID.mapValues(\.count)
+        // No cross-source merging: same app in different sources
+        // is separate cards. Only the Installed tab collapses to
+        // one card per app, preferring the origin-matching entry.
         let filtered: [AppEntry]
         switch selectedCategory {
         case nil:
-            filtered = Self.merged(base, sourceCounts: sourceCounts)
+            filtered = base
         case Self.installedCategory:
-            filtered = Self.merged(base.filter(\.isInstalled),
-                                   sourceCounts: sourceCounts)
+            filtered = Self.installedCards(base.filter(\.isInstalled))
         case Self.favoritesCategory:
-            filtered = Self.merged(base.filter(\.isFavorite),
-                                   sourceCounts: sourceCounts)
+            filtered = base.filter(\.isFavorite)
         default:
-            filtered = Self.merged(base.filter { $0.categoryName == selectedCategory },
-                                   sourceCounts: sourceCounts)
+            filtered = base.filter { $0.categoryName == selectedCategory }
         }
         derived.filtered = EntrySorting.sorted(filtered, order: state.sortOrder,
                                               stars: repoStars.stars,
@@ -146,14 +130,9 @@ struct ContentView: View {
         return derived
     }
 
-    /// One card per bundle ID across enabled sources: highest
-    /// version wins (build, then update availability, then newest
-    /// release break ties); `sourceCount` records how many
-    /// distinct sources list it. Detail page can switch source.
-    /// Ignore state is already keyed by bundle ID + version, so
-    /// it is shared across sources.
-    static func merged(_ entries: [AppEntry],
-                       sourceCounts: [String: Int]) -> [AppEntry] {
+    /// Installed tab: one card per app. The origin-matching
+    /// source wins; otherwise the highest version.
+    static func installedCards(_ entries: [AppEntry]) -> [AppEntry] {
         var groups: [String: [AppEntry]] = [:]
         var order: [String] = []
         for entry in entries {
@@ -166,6 +145,12 @@ struct ContentView: View {
                 return nil
             }
             for entry in group.dropFirst() {
+                if entry.originMatch == .same
+                    && best.originMatch != .same {
+                    best = entry
+                    continue
+                }
+                if best.originMatch == .same { continue }
                 let order = VersionComparator.compare(
                     VersionComparator.comparable(entry.latestVersion?.version ?? ""),
                     VersionComparator.comparable(best.latestVersion?.version ?? ""))
@@ -173,13 +158,10 @@ struct ContentView: View {
                     || (order == .orderedSame
                         && VersionComparator.compareBuild(
                             entry.latestVersion?.buildVersion,
-                            best.latestVersion?.buildVersion) == .orderedDescending)
-                    || (order == .orderedSame
-                        && entry.updateInfo != nil && best.updateInfo == nil) {
+                            best.latestVersion?.buildVersion) == .orderedDescending) {
                     best = entry
                 }
             }
-            best.sourceCount = sourceCounts[id] ?? Set(group.map(\.sourceURL.absoluteString)).count
             best.isFavorite = group.contains(where: \.isFavorite)
             best.showsNewBadge = group.contains(where: \.showsNewBadge)
             return best
@@ -459,7 +441,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (9)")
+            Text("v2.1.1 (10)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -832,7 +814,9 @@ struct ContentView: View {
                     state.noteInstallLaunched(
                         bundleIdentifier: entry.app.bundleIdentifier,
                         expectedVersion: entry.latestVersion?.version,
-                        expectedBuildVersion: entry.latestVersion?.buildVersion)
+                        expectedBuildVersion: entry.latestVersion?.buildVersion,
+                        originSource: entry.sourceURL.absoluteString,
+                        originRepo: entry.githubRepo)
                 },
                 onFailure: { installFailureEntry = entry })
         } else {

@@ -135,7 +135,9 @@ struct AppCard: View, Equatable {
                     .padding(.vertical, 4)
                     .background(Color.secondary.opacity(0.12), in: Capsule())
             } else if let update = entry.updateInfo {
-                Label(L10n.t("可更新 \(update.installedVersion) → \(update.latestVersion)", "Update \(update.installedVersion) → \(update.latestVersion)"),
+                Label(entry.originMatch == .other
+                      ? L10n.t("可更新 \(update.installedVersion) → \(update.latestVersion) · 来源 \(entry.sourceName)", "Update \(update.installedVersion) → \(update.latestVersion) · from \(entry.sourceName)")
+                      : L10n.t("可更新 \(update.installedVersion) → \(update.latestVersion)", "Update \(update.installedVersion) → \(update.latestVersion)"),
                       systemImage: "arrow.up.circle.fill")
                     .font(.caption)
                     .fontWeight(.bold)
@@ -194,14 +196,6 @@ struct AppCard: View, Equatable {
                     Image(systemName: "star.fill")
                         .foregroundStyle(RepoStars.starColor)
                 }
-            }
-            if entry.sourceCount > 1 {
-                if !entry.metaText.isEmpty || stars != nil {
-                    Text("·").foregroundStyle(.secondary)
-                }
-                Text(L10n.t("\(entry.sourceCount) 个源",
-                            "\(entry.sourceCount) sources"))
-                    .foregroundStyle(.secondary)
             }
         }
         .font(.caption)
