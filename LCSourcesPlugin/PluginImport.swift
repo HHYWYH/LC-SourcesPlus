@@ -54,6 +54,20 @@ enum PluginPaths {
     static func backupURL(for plugin: CatalogPlugin) -> URL? {
         backups?.appendingPathComponent(plugin.installName + ".bak")
     }
+    /// The backup actually on disk. Older builds backed a
+    /// disabled plugin up as "<name>.off.bak"; accept that too.
+    static func existingBackupURL(
+        for plugin: CatalogPlugin) -> URL? {
+        guard let backups else { return nil }
+        for name in [plugin.installName + ".bak",
+                     plugin.installName + ".off.bak"] {
+            let url = backups.appendingPathComponent(name)
+            if FileManager.default.fileExists(atPath: url.path) {
+                return url
+            }
+        }
+        return nil
+    }
     /// Mirror copies other plugins may have made (e.g. LC高级后台
     /// mirrors UIAddOns -> Tweaks/global for guest capture).
     static func mirrorURLs(for plugin: CatalogPlugin) -> [URL] {
@@ -212,8 +226,20 @@ final class PluginImportController: ObservableObject {
                 guard FileManager.default.fileExists(atPath: old.path) else {
                     continue
                 }
+                // A parked "<name>.off" backs up as "<name>.bak"
+                // so the restore lookup finds it; keep ".off.bak"
+                // only when the active file is also being backed
+                // up, so the two backups never overwrite.
+                var backupName = old.lastPathComponent
+                if backupName.hasSuffix(".off"),
+                   !moved.contains(where: {
+                       $0.from.lastPathComponent
+                           == plugin.installName
+                   }) {
+                    backupName.removeLast(4)
+                }
                 let backup = backups.appendingPathComponent(
-                    old.lastPathComponent + ".bak")
+                    backupName + ".bak")
                 try? FileManager.default.removeItem(at: backup)
                 try FileManager.default.moveItem(at: old, to: backup)
                 moved.append((old, backup))
