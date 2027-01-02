@@ -209,7 +209,8 @@ struct ContentView: View {
                 set: { if !$0 { selectedPlugin = nil } }
             )) {
                 if let plugin = selectedPlugin {
-                    PluginDetailView(store: pluginStore, plugin: plugin)
+                    PluginDetailView(store: pluginStore, plugin: plugin,
+                                     showStars: state.sortOrder == .stars)
                 }
             }
             .overlay(alignment: .bottom) {
@@ -433,7 +434,7 @@ struct ContentView: View {
             } label: {
                 Label(L10n.t("支持作者 · GitHub 点 Star", "Support the Author · Star on GitHub"), systemImage: "star.fill")
             }
-            Text("v2.1.1 (6)")
+            Text("v2.1.1 (7)")
                 .font(.system(size: 13))
                 .frame(maxWidth: .infinity, alignment: .center)
         } label: {
@@ -702,9 +703,11 @@ struct ContentView: View {
                 LazyVStack(spacing: 12) {
                     ForEach(derived.filtered) { entry in
                         AppCard(entry: entry,
-                                stars: entry.resolvedStars(
-                                    cached: repoStars.stars,
-                                    sidecar: repoStars.sidecarStars),
+                                stars: state.sortOrder == .stars
+                                    ? entry.resolvedStars(
+                                        cached: repoStars.stars,
+                                        sidecar: repoStars.sidecarStars)
+                                    : nil,
                                 showInstalledVersion: selectedCategory == Self.installedCategory,
                                 downloadPhase: downloads.phase(
                                     for: entry.app.bundleIdentifier),
@@ -717,7 +720,15 @@ struct ContentView: View {
                                 } label: {
                                     Label(entry.isFavorite ? L10n.t("取消收藏", "Unfavorite") : L10n.t("收藏", "Favorites"),
                                           systemImage: entry.isFavorite
-                                              ? "star.slash" : "star")
+                                              ? "bookmark.slash" : "bookmark")
+                                }
+                                if !entry.isInstalled {
+                                    Button(role: .destructive) {
+                                        state.hideApp(entry)
+                                    } label: {
+                                        Label(L10n.t("隐藏此软件", "Hide This App"),
+                                              systemImage: "eye.slash")
+                                    }
                                 }
                                 if entry.rawUpdateInfo != nil {
                                     if entry.updateIgnored {

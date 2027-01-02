@@ -70,9 +70,8 @@ final class RepoStars: ObservableObject {
         return "\(parts[0])/\(parts[1])"
     }
 
-    /// GitHub's starred yellow (#E3B341).
-    static let starColor = Color(red: 0.890, green: 0.702,
-                                 blue: 0.255)
+    /// System yellow (same as the old favorite star).
+    static let starColor = Color.yellow
 
     static func format(_ count: Int) -> String {
         if count >= 1000 {

@@ -75,6 +75,8 @@ struct HistoryBackup: Codable {
     /// from older versions (field absent) restore as enabled;
     /// older versions ignore the unknown key.
     var p: Bool?
+    /// Hidden apps: [bundleID, name]. Optional for old backups.
+    var h: [[String]]?
 }
 
 // MARK: - History store
@@ -423,7 +425,8 @@ final class HistoryStore: ObservableObject {
             s: sources.map { [$0.name, $0.url] },
             a: apps.map { [$0.bundleIdentifier, $0.name, $0.version,
                            $0.sourceURL, $0.downloadURL] },
-            p: PluginCatalogStore.shared.pluginSourceEnabled)
+            p: PluginCatalogStore.shared.pluginSourceEnabled,
+            h: AppState.shared.hiddenBackupRows)
         let encoder = JSONEncoder()
         encoder.outputFormatting = [.withoutEscapingSlashes]
         return (try? encoder.encode(backup)) ?? Data()
@@ -457,6 +460,9 @@ final class HistoryStore: ObservableObject {
                     sourceURL: row.count > 3 ? row[3] : "",
                     downloadURL: row.count > 4 ? row[4] : ""))
             }
+        }
+        if let hidden = backup.h {
+            AppState.shared.importHidden(hidden)
         }
         if let pluginSourceEnabled = backup.p {
             PluginCatalogStore.shared

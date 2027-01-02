@@ -5,6 +5,7 @@ struct PluginDetailView: View {
     @ObservedObject var store: PluginCatalogStore
     @ObservedObject private var repoStars = RepoStars.shared
     let plugin: CatalogPlugin
+    var showStars = false
     @Environment(\.openURL) private var openURL
     @StateObject private var importer = PluginImportController()
     @State private var releaseNotes: String?
@@ -389,7 +390,7 @@ struct PluginDetailView: View {
                 ? L10n.t("有源码", "Source available")
                 : L10n.t("无源码", "No source"), false),
         ]
-        if let count = plugin.stars ?? repoStars.stars[plugin.repo] {
+        if showStars, let count = plugin.stars ?? repoStars.stars[plugin.repo] {
             chips.append(("★ " + RepoStars.format(count), false))
         }
         return ScrollView(.horizontal, showsIndicators: false) {

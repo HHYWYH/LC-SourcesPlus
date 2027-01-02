@@ -106,10 +106,17 @@ final class AppState: ObservableObject {
     private static let sortOrderKey = "EntrySortOrder"
     private static let favoritesKey = "FavoriteBundleIDs"
     private static let ignoredVersionsKey = "IgnoredUpdateVersions"
+    private static let hiddenAppsKey = "HiddenBundleIDs"
+    private static let hiddenNamesKey = "HiddenAppNames"
 
     @Published private(set) var sortOrder: EntrySortOrder
     @Published private(set) var favoriteBundleIDs: Set<String>
     @Published private(set) var ignoredVersions: Set<String>
+    /// Apps the user hid from source lists, by normalized
+    /// Bundle ID. Filtered while building entries, except
+    /// installed ones stay visible.
+    @Published private(set) var hiddenBundleIDs: Set<String>
+    @Published private(set) var hiddenAppNames: [String: String]
 
     private init() {
         sortOrder = EntrySortOrder(
@@ -119,6 +126,10 @@ final class AppState: ObservableObject {
             AppDefaults.store.stringArray(forKey: Self.favoritesKey) ?? [])
         ignoredVersions = Set(
             AppDefaults.store.stringArray(forKey: Self.ignoredVersionsKey) ?? [])
+        hiddenBundleIDs = Set(
+            AppDefaults.store.stringArray(forKey: Self.hiddenAppsKey) ?? [])
+        hiddenAppNames = AppDefaults.store
+            .dictionary(forKey: Self.hiddenNamesKey) as? [String: String] ?? [:]
     }
 
     func setSortOrder(_ order: EntrySortOrder) {
@@ -132,6 +143,44 @@ final class AppState: ObservableObject {
         AppDefaults.store.set(Array(favoriteBundleIDs).sorted(),
                                   forKey: Self.favoritesKey)
         applyEntryPreferences()
+    }
+
+    func hideApp(_ entry: AppEntry) {
+        let id = BundleID.normalized(entry.app.bundleIdentifier)
+        hiddenBundleIDs.insert(id)
+        hiddenAppNames[id] = entry.app.name
+        persistHidden()
+        assignEntries(entries.filter {
+            BundleID.normalized($0.app.bundleIdentifier) != id
+                || $0.isInstalled
+        })
+    }
+
+    func unhideApp(_ id: String) {
+        hiddenBundleIDs.remove(id)
+        hiddenAppNames[id] = nil
+        persistHidden()
+        Task { await load() }
+    }
+
+    /// Restore hidden list from a backup (merge).
+    func importHidden(_ rows: [[String]]) {
+        for row in rows where row.count >= 1 {
+            let id = BundleID.normalized(row[0])
+            hiddenBundleIDs.insert(id)
+            if row.count >= 2, !row[1].isEmpty { hiddenAppNames[id] = row[1] }
+        }
+        persistHidden()
+    }
+
+    var hiddenBackupRows: [[String]] {
+        hiddenBundleIDs.sorted().map { [$0, hiddenAppNames[$0] ?? ""] }
+    }
+
+    private func persistHidden() {
+        AppDefaults.store.set(Array(hiddenBundleIDs).sorted(),
+                              forKey: Self.hiddenAppsKey)
+        AppDefaults.store.set(hiddenAppNames, forKey: Self.hiddenNamesKey)
     }
 
     /// Ignore the update version currently offered for this entry.
@@ -239,7 +288,8 @@ final class AppState: ObservableObject {
     nonisolated static func buildEntries(
         slots: [SourceService.FetchedSource?], slotErrors: [String?],
         installedApps: [InstalledApp],
-        favorites: Set<String>, ignored: Set<String>) -> BuiltList {
+        favorites: Set<String>, ignored: Set<String>,
+        hidden: Set<String> = []) -> BuiltList {
         let installedByID = InstalledAppMatching.index(installedApps)
         var newEntries: [AppEntry] = []
         var names: [String] = []
@@ -249,11 +299,18 @@ final class AppState: ObservableObject {
             nameByURL[SourceURLNormalizer.normalized(fetched.url)] = fetched.name
             for (occurrence, app) in fetched.apps.enumerated()
             where !app.bundleIdentifier.isEmpty {
+                let matched = InstalledAppMatching.match(
+                    sourceBundleIdentifier: app.bundleIdentifier,
+                    in: installedByID)
+                // Hidden apps are filtered at parse time;
+                // installed ones stay visible.
+                if matched == nil,
+                   hidden.contains(BundleID.normalized(app.bundleIdentifier)) {
+                    continue
+                }
                 var entry = AppEntry(
                     app: app, sourceName: fetched.name, sourceURL: fetched.url,
-                    installed: InstalledAppMatching.match(
-                        sourceBundleIdentifier: app.bundleIdentifier,
-                        in: installedByID),
+                    installed: matched,
                     occurrence: occurrence)
                 entry.isFavorite = FavoriteApps.contains(
                     favorites, bundleIdentifier: app.bundleIdentifier)
@@ -305,10 +362,12 @@ final class AppState: ObservableObject {
         let installed = installedApps
         let favorites = favoriteBundleIDs
         let ignored = ignoredVersions
+        let hidden = hiddenBundleIDs
         let built = await Task.detached(priority: .userInitiated) {
             Self.buildEntries(slots: slots, slotErrors: slotErrors,
                               installedApps: installed,
-                              favorites: favorites, ignored: ignored)
+                              favorites: favorites, ignored: ignored,
+                              hidden: hidden)
         }.value
         publishBuilt(built)
     }
@@ -370,6 +429,7 @@ final class AppState: ObservableObject {
         if entries.isEmpty {
             let favorites = favoriteBundleIDs
             let ignored = ignoredVersions
+            let hidden = hiddenBundleIDs
             instant = await Task.detached(priority: .userInitiated) {
                 () -> InstantSnapshot? in
                 let rawURLs = AppDefaults.store
@@ -384,7 +444,7 @@ final class AppState: ObservableObject {
                     slots: slots,
                     slotErrors: Array(repeating: nil, count: urls.count),
                     installedApps: installed,
-                    favorites: favorites, ignored: ignored)
+                    favorites: favorites, ignored: ignored, hidden: hidden)
                 return InstantSnapshot(urls: urls, slots: slots, built: built)
             }.value
             if let instant {
@@ -577,12 +637,13 @@ final class AppState: ObservableObject {
         let installed = installedApps
         let favorites = favoriteBundleIDs
         let ignored = ignoredVersions
+        let hidden = hiddenBundleIDs
         let built = await Task.detached(priority: .utility) {
             Self.buildEntries(
                 slots: slots,
                 slotErrors: Array(repeating: nil, count: slots.count),
                 installedApps: installed,
-                favorites: favorites, ignored: ignored)
+                favorites: favorites, ignored: ignored, hidden: hidden)
         }.value
         var bestByID: [String: AppEntry] = [:]
         for entry in built.entries where entry.isInstalled

@@ -143,7 +143,7 @@ struct AppDetailView: View {
                         state.toggleFavorite(currentEntry)
                     } label: {
                         Image(systemName: currentEntry.isFavorite
-                              ? "star.fill" : "star")
+                              ? "bookmark.fill" : "bookmark")
                             .foregroundStyle(currentEntry.isFavorite
                                              ? Color.yellow : Color.secondary)
                     }
@@ -266,7 +266,8 @@ struct AppDetailView: View {
         if let date = currentEntry.formattedDate {
             chips.append((text: L10n.t("更新于 \(date)", "Updated \(date)"), isAccent: false))
         }
-        if let count = currentEntry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) {
+        if state.sortOrder == .stars,
+           let count = currentEntry.resolvedStars(cached: repoStars.stars, sidecar: repoStars.sidecarStars) {
             chips.append((text: "★ " + RepoStars.format(count), isAccent: false))
         }
         return chips

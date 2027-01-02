@@ -83,7 +83,7 @@ struct AppCard: View, Equatable {
                             .font(.headline)
                             .lineLimit(1)
                         if entry.isFavorite {
-                            Image(systemName: "star.fill")
+                            Image(systemName: "bookmark.fill")
                                 .font(.caption)
                                 .foregroundStyle(.yellow)
                         }

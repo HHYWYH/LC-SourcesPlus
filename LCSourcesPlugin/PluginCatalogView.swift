@@ -95,7 +95,8 @@ struct PluginCatalogView: View {
                                 updateIgnored: store.hasRawUpdate(plugin)
                                     && store.isUpdateIgnored(plugin),
                                 installedVersion:
-                                    store.installedVersionText(plugin)) {
+                                    store.installedVersionText(plugin),
+                                showStars: sortOrder == .stars) {
                                 onOpen(plugin)
                             }
                             .contextMenu {

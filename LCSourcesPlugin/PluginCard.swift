@@ -8,6 +8,7 @@ struct PluginCard: View {
     var hasUpdate = false
     var updateIgnored = false
     var installedVersion: String?
+    var showStars = false
     let onOpen: () -> Void
 
     var body: some View {
@@ -46,7 +47,7 @@ struct PluginCard: View {
                         .padding(.vertical, 5)
                         .background(Color.secondary.opacity(0.12),
                                     in: Capsule())
-                    if let count = plugin.stars
+                    if showStars, let count = plugin.stars
                         ?? repoStars.stars[plugin.repo] {
                         HStack(spacing: 3) {
                             Image(systemName: "star.fill")

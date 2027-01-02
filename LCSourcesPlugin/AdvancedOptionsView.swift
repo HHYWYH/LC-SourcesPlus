@@ -8,6 +8,7 @@ struct AdvancedOptionsView: View {
         AppDefaults.store.bool(forKey: "SilentInstallEnabled")
     @State private var confirmingEnable = false
     @ObservedObject private var pluginStore = PluginCatalogStore.shared
+    @ObservedObject private var state = AppState.shared
     @State private var confirmingPluginImport = false
     @State private var aggregateDetection =
         AppDefaults.store.bool(
@@ -60,6 +61,25 @@ struct AdvancedOptionsView: View {
                         .font(.footnote).foregroundStyle(.secondary)
                 } header: {
                     Text(L10n.t("安装", "Install"))
+                }
+                if !state.hiddenBundleIDs.isEmpty {
+                    Section {
+                        ForEach(state.hiddenBundleIDs.sorted(), id: \.self) { id in
+                            HStack {
+                                VStack(alignment: .leading) {
+                                    Text(state.hiddenAppNames[id] ?? id)
+                                    Text(id).font(.footnote)
+                                        .foregroundStyle(.secondary)
+                                }
+                                Spacer()
+                                Button(L10n.t("恢复", "Restore")) {
+                                    state.unhideApp(id)
+                                }
+                            }
+                        }
+                    } header: {
+                        Text(L10n.t("已隐藏软件", "Hidden Apps"))
+                    }
                 }
             }
             .navigationTitle(L10n.t("高级选项", "Advanced"))
