@@ -102,9 +102,24 @@ struct PluginCatalogView: View {
                                 if state != .notInstalled,
                                    plugin.id != "sources-plus" {
                                     Button {
-                                        store.setEnabled(
-                                            store.isDisabled(state),
-                                            for: plugin)
+                                        let enabling =
+                                            store.isDisabled(state)
+                                        if store.setEnabled(
+                                            enabling, for: plugin) {
+                                            showingRestartHint = true
+                                        } else {
+                                            let conflicts = enabling
+                                                ? store.installedConflicts(
+                                                    of: plugin) : []
+                                            alertMessage =
+                                                conflicts.isEmpty
+                                                ? L10n.t(
+                                                    "操作失败，文件未移动。",
+                                                    "Failed; no file was moved.")
+                                                : L10n.t(
+                                                    "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能同时启用。请先停用或卸载对方。",
+                                                    "Conflicts with enabled \(conflicts.joined(separator: ", ")); they cannot be enabled together. Disable or uninstall the other plugin first.")
+                                        }
                                     } label: {
                                         Label(store.isDisabled(state)
                                               ? L10n.t("启用（重启后生效）",
@@ -118,7 +133,22 @@ struct PluginCatalogView: View {
                                 }
                                 if store.hasBackup(plugin) {
                                     Button {
-                                        store.restoreBackup(plugin)
+                                        if store.restoreBackup(plugin) {
+                                            showingRestartHint = true
+                                        } else {
+                                            let conflicts =
+                                                state == .notInstalled
+                                                ? store.installedConflicts(
+                                                    of: plugin) : []
+                                            alertMessage =
+                                                conflicts.isEmpty
+                                                ? L10n.t(
+                                                    "回退失败，当前文件未被替换。",
+                                                    "Restore failed; the current file was not replaced.")
+                                                : L10n.t(
+                                                    "与已启用的 \(conflicts.joined(separator: "、")) 冲突，不能回退启用。请先停用或卸载对方。",
+                                                    "Conflicts with enabled \(conflicts.joined(separator: ", ")); cannot restore into the load directory. Disable or uninstall the other plugin first.")
+                                        }
                                     } label: {
                                         Label(L10n.t("回退上一版（重启后生效）",
                                                      "Restore Previous (restart to apply)"),
@@ -168,6 +198,26 @@ struct PluginCatalogView: View {
             }
         }
         .task { await store.loadIfNeeded() }
+        .alert(L10n.t("重启后生效", "Restart to Apply"),
+               isPresented: $showingRestartHint) {
+            Button(L10n.t("立即退出", "Exit Now")) {
+                store.exitNow()
+            }
+            Button(L10n.t("稍后", "Later"), role: .cancel) {}
+        } message: {
+            Text(L10n.t("退出后重新打开 LiveContainer 生效。",
+                        "Exit and reopen LiveContainer to apply."))
+        }
+        .alert(L10n.t("操作失败", "Failed"),
+               isPresented: Binding(
+                   get: { alertMessage != nil },
+                   set: { if !$0 { alertMessage = nil } })) {
+            Button(L10n.t("好", "OK"), role: .cancel) {
+                alertMessage = nil
+            }
+        } message: {
+            Text(alertMessage ?? "")
+        }
     }
 }
 
