@@ -84,7 +84,8 @@ final class SilentInstall {
         // manually, then the record updates). Unknown origin
         // overwrites directly, as stated when enabling silent
         // install. New installs overwrite nothing.
-        if target.isInstalled,
+        let approved = AppState.shared.approvedSwitches.remove(url) != nil
+        if target.isInstalled, !approved,
            !OriginMatch.allowsSilent(target.originMatch) {
             hideCover(); return
         }
