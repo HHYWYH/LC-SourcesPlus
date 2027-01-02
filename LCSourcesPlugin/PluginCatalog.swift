@@ -91,7 +91,7 @@ final class PluginCatalogStore: ObservableObject {
     /// LiveContainer/system folders. Applied both when parsing
     /// the catalog and again before deleting, so a tampered
     /// catalog or defaults entry cannot escape.
-    static func isSafeDataPath(_ path: String) -> Bool {
+    nonisolated static func isSafeDataPath(_ path: String) -> Bool {
         let blocked: Set<String> = [
             "Tweaks", "Applications", "Data", "SideStore",
             "SideStoreTranslator", "LCOrbit", "PluginBackups", "PluginDisabled",
@@ -455,7 +455,7 @@ final class PluginCatalogStore: ObservableObject {
     /// never crash the tab. Unknown schema versions are rejected so
     /// a future format change shows the error state instead of
     /// silently misreading entries.
-    static func parse(_ data: Data) -> [CatalogPlugin]? {
+    nonisolated static func parse(_ data: Data) -> [CatalogPlugin]? {
         guard let root = try? JSONSerialization.jsonObject(with: data)
                 as? [String: Any],
               let schema = root["schemaVersion"] as? Int, schema == 1,
