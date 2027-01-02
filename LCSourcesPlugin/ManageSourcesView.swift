@@ -112,9 +112,13 @@ struct ManageSourcesView: View {
     }
 
     private func sourceName(for url: URL) -> String {
-        if let index = state.sourceURLs.firstIndex(of: url),
-           state.sourceNames.indices.contains(index) {
-            return state.sourceNames[index]
+        if let name = state.sourceNameByURL[
+            SourceURLNormalizer.normalized(url)], !name.isEmpty {
+            return name
+        }
+        if let name = HistoryStore.shared.sourceName(for: url),
+           !name.isEmpty {
+            return name
         }
         if let preset = LiveContainerDiscovery
             .defaultSourceNames[url.absoluteString] {

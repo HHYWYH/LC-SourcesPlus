@@ -11,6 +11,12 @@ final class AppState: ObservableObject {
     @Published private(set) var updateCount = 0
     @Published private(set) var installedApps: [InstalledApp] = []
     @Published private(set) var sourceNames: [String] = []
+    /// Source display names keyed by normalized URL. Names must
+    /// never be matched to URLs by array index: disabled or
+    /// failed sources shift indices and names land on wrong URLs.
+    @Published private(set) var sourceNameByURL: [String: String] =
+        AppDefaults.store.dictionary(forKey: "SourceNameByURL")
+            as? [String: String] ?? [:]
     @Published private(set) var sourceURLs: [URL] = []
     @Published private(set) var disabledSourceURLs: Set<String> = LiveContainerDiscovery.disabledSourceURLs
     @Published private(set) var scannedInstalledCount = 0
@@ -157,6 +163,7 @@ final class AppState: ObservableObject {
     struct BuiltList: Sendable {
         var entries: [AppEntry]
         var sourceNames: [String]
+        var sourceNameByURL: [String: String]
         var errors: [String]
     }
 
@@ -170,8 +177,10 @@ final class AppState: ObservableObject {
         let installedByID = InstalledAppMatching.index(installedApps)
         var newEntries: [AppEntry] = []
         var names: [String] = []
+        var nameByURL: [String: String] = [:]
         for fetched in slots.compactMap({ $0 }) {
             if !names.contains(fetched.name) { names.append(fetched.name) }
+            nameByURL[SourceURLNormalizer.normalized(fetched.url)] = fetched.name
             for (occurrence, app) in fetched.apps.enumerated()
             where !app.bundleIdentifier.isEmpty {
                 var entry = AppEntry(
@@ -206,12 +215,21 @@ final class AppState: ObservableObject {
             newEntries[i].installed = found
         }
         return BuiltList(entries: newEntries, sourceNames: names,
+                         sourceNameByURL: nameByURL,
                          errors: slotErrors.compactMap { $0 })
     }
 
     private func publishBuilt(_ built: BuiltList) {
         assignEntries(built.entries)
         if built.sourceNames != sourceNames { sourceNames = built.sourceNames }
+        var merged = sourceNameByURL
+        for (key, name) in built.sourceNameByURL where !name.isEmpty {
+            merged[key] = name
+        }
+        if merged != sourceNameByURL {
+            sourceNameByURL = merged
+            AppDefaults.store.set(merged, forKey: "SourceNameByURL")
+        }
         if built.errors != errors { errors = built.errors }
     }
 
@@ -569,7 +587,8 @@ final class AppState: ObservableObject {
             if nameByURL[key] == nil { nameByURL[key] = entry.sourceName }
         }
         HistoryStore.shared.recordSources(sourceURLs.map { url in
-            (name: nameByURL[SourceURLNormalizer.normalized(url)] ?? "",
+            (name: nameByURL[SourceURLNormalizer.normalized(url)]
+                ?? sourceNameByURL[SourceURLNormalizer.normalized(url)] ?? "",
              url: url)
         })
         HistoryStore.shared.recordInstalled(

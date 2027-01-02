@@ -206,6 +206,16 @@ final class HistoryStore: ObservableObject {
         }
     }
 
+    /// Stored display name for a source URL, if history knows it
+    /// (backup import carries names, so restored sources show
+    /// their name before first fetch).
+    func sourceName(for url: URL) -> String? {
+        let key = SourceURLNormalizer.normalized(url)
+        guard let record = sources.first(where: { $0.id == key }),
+              record.name != (url.host ?? "") else { return nil }
+        return record.name
+    }
+
     /// Explicitly (re-)adding a source clears any deletion blacklist.
     func noteSourceExplicitlyAdded(_ url: URL) {
         if deletedSourceKeys.remove(
@@ -428,7 +438,12 @@ final class HistoryStore: ObservableObject {
         for row in backup.s where row.count >= 2 {
             let key = SourceURLNormalizer.normalized(row[1])
             deletedSourceKeys.remove(key)
-            if !sources.contains(where: { $0.id == key }) {
+            if let index = sources.firstIndex(where: { $0.id == key }) {
+                if sources[index].name == (URL(string: row[1])?.host ?? ""),
+                   !row[0].isEmpty {
+                    sources[index].name = row[0]
+                }
+            } else {
                 sources.append(HistorySourceRecord(name: row[0], url: row[1]))
             }
         }
